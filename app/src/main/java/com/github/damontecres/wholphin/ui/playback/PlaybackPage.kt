@@ -271,6 +271,9 @@ fun PlaybackPageContent(
                 dpadSeekMode = prefs.dpadSeekMode,
                 onSeekToNext = viewModel::playNextUp,
                 onPSeekToPrevious = viewModel::playPrevious,
+                // Read the flow directly so this isn't stale when the handler is remembered
+                channelKeysEnabled = { viewModel.state.value.isLiveTv },
+                onChangeChannel = viewModel::changeChannel,
             )
         }
 

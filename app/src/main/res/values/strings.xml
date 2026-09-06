@@ -1058,4 +1058,5 @@
     </plurals>
     <string name="direct_play">Direct</string>
     <string name="direct_stream">Direct Stream</string>
+    <string name="live_tv_stream_ended">Live TV stream ended</string>
 </resources>
