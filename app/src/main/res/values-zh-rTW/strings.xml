@@ -729,4 +729,11 @@
     <string name="chosen_by">由 %1$s 精選</string>
     <string name="convert_dovi_profile_7">將杜比視界 Profile 7 轉換為 8.1</string>
     <string name="convert_dovi_profile_7_summary">在解碼器處理前，將雙層 Profile 7 重新改寫為單層 Profile 8.1，讓不支援 Profile 7 但支援 Profile 8 的裝置能夠直接播放影片</string>
+    <string name="artist_source">藝人來源</string>
+    <string name="home_settings_source_local">來自此裝置</string>
+    <string name="home_settings_source_server_profile">來自伺服器</string>
+    <string name="home_settings_source_plugin">伺服器預設</string>
+    <string name="home_settings_source_web">來自網頁版</string>
+    <string name="error">錯誤</string>
+    <string name="managed_by_server">由伺服器管理</string>
 </resources>
