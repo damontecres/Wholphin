@@ -779,4 +779,30 @@
         <item quantity="many">%1$d epizód</item>
         <item quantity="other">%1$d epizód</item>
     </plurals>
+    <string name="top_rated">Najlepšie hodnotené</string>
+    <string name="hdr_formats">HDR formáty</string>
+    <string name="hdr10_override">HDR10</string>
+    <string name="hdr10_plus_override">HDR10+</string>
+    <string name="dovi_profile_5">Dolby Vision Profil 5</string>
+    <string name="dovi_profile_7">Dolby Vision Profil 7</string>
+    <string name="dovi_profile_8">Dolby Vision Profil 8</string>
+    <string name="force_enable">Vynútiť povolenie</string>
+    <string name="force_disable">Vynútiť zakázanie</string>
+    <string name="convert_dovi_profile_7">Konvertovať Dolby Vision Profil 7 na 8.1</string>
+    <string name="convert_dovi_profile_7_summary">Pred dekódovaním prevedie dvojvrstvový Profil 7 na jednovrstvový Profil 8.1 a umožní jeho priame prehrávanie. Určené pre zariadenia, ktorých dekodér podporuje Profil 8, ale nie Profil 7</string>
+    <string name="artist_source">Zdroj interpreta</string>
+    <string name="server_version_not_supported_future">Táto verzia servera už čoskoro nebude podporovaná</string>
+    <string name="server_version_required">Požadovaná verzia servera: %1$s</string>
+    <string name="chosen_by">Vybrané používateľom %1$s</string>
+    <string name="user">Používateľ</string>
+    <string name="series">Séria</string>
+    <string name="load_from_server_plugin">Načítať predvolené nastavenia zo servera</string>
+    <string name="save_to_local">Uložiť iba do tohto zariadenia</string>
+    <string name="home_settings_source_unset">Predvolené</string>
+    <string name="home_settings_source_local">Špecifické pre zariadenie</string>
+    <string name="home_settings_source_server_profile">Používateľský profil servera</string>
+    <string name="home_settings_source_plugin">Predvolené nastavenie servera</string>
+    <string name="home_settings_source_web">Webový klient používateľa</string>
+    <string name="managed_by_server">Spravované serverom</string>
+    <string name="error">Chyba</string>
 </resources>
