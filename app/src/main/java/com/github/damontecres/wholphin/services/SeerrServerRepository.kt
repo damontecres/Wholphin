@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.services
 
 import com.github.damontecres.wholphin.api.seerr.SeerrApiClient
 import com.github.damontecres.wholphin.api.seerr.model.AuthJellyfinPostRequest
+import com.github.damontecres.wholphin.api.seerr.model.AuthJellyfinQuickconnectAuthenticatePostRequest
 import com.github.damontecres.wholphin.api.seerr.model.AuthLocalPostRequest
 import com.github.damontecres.wholphin.api.seerr.model.PublicSettings
 import com.github.damontecres.wholphin.api.seerr.model.User
@@ -19,6 +20,7 @@ import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.setup.seerr.createSeerrApiUrl
 import com.github.damontecres.wholphin.util.LoadingState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -284,6 +286,76 @@ class SeerrServerRepository
             }
             return false
         }
+
+        suspend fun seerrLogin(
+            client: SeerrApiClient,
+            authMethod: SeerrAuthMethod,
+            username: String?,
+            password: String?,
+        ): User =
+            when (authMethod) {
+                SeerrAuthMethod.LOCAL -> {
+                    client.authApi.authLocalPost(
+                        AuthLocalPostRequest(
+                            email = username ?: "",
+                            password = password ?: "",
+                        ),
+                    )
+                    client.usersApi.authMeGet()
+                }
+
+                SeerrAuthMethod.JELLYFIN -> {
+                    client.authApi.authJellyfinPost(
+                        AuthJellyfinPostRequest(
+                            username = username ?: "",
+                            password = password ?: "",
+                        ),
+                    )
+                    client.usersApi.authMeGet()
+                }
+
+                SeerrAuthMethod.API_KEY -> {
+                    client.usersApi.authMeGet()
+                }
+
+                SeerrAuthMethod.QUICK_CONNECT -> {
+                    authQuickConnect(client)
+                }
+            }
+
+        /**
+         * Use quick connect to authenticate Seerr against the current Jellyfin server
+         */
+        suspend fun authQuickConnect(client: SeerrApiClient): User {
+            val (code, secret) = client.authApi.authJellyfinQuickconnectInitiatePost()
+            if (code.isNotNullOrBlank() && secret.isNotNullOrBlank()) {
+                val success = serverRepository.authorizeQuickConnect(code)
+                if (success) {
+                    var retries = 5
+                    while (client.authApi
+                            .authJellyfinQuickconnectCheckGet(secret)
+                            .authenticated == false
+                    ) {
+                        delay(2.seconds)
+                        retries--
+                    }
+
+                    if (retries > 0) {
+                        val user =
+                            client.authApi.authJellyfinQuickconnectAuthenticatePost(
+                                AuthJellyfinQuickconnectAuthenticatePostRequest(secret),
+                            )
+                        return user
+                    } else {
+                        throw IllegalStateException("Failed to get quick connect check")
+                    }
+                } else {
+                    throw IllegalStateException("Quick connect auth failed")
+                }
+            } else {
+                throw IllegalStateException("Code and/or secret returned is null")
+            }
+        }
     }
 
 /**
@@ -330,38 +402,6 @@ data class CurrentSeerr(
             (serverConfig.series4kEnabled ?: false) &&
                 config.hasPermission(SeerrPermission.REQUEST_4K_TV)
 }
-
-suspend fun seerrLogin(
-    client: SeerrApiClient,
-    authMethod: SeerrAuthMethod,
-    username: String?,
-    password: String?,
-): User =
-    when (authMethod) {
-        SeerrAuthMethod.LOCAL -> {
-            client.authApi.authLocalPost(
-                AuthLocalPostRequest(
-                    email = username ?: "",
-                    password = password ?: "",
-                ),
-            )
-            client.usersApi.authMeGet()
-        }
-
-        SeerrAuthMethod.JELLYFIN -> {
-            client.authApi.authJellyfinPost(
-                AuthJellyfinPostRequest(
-                    username = username ?: "",
-                    password = password ?: "",
-                ),
-            )
-            client.usersApi.authMeGet()
-        }
-
-        SeerrAuthMethod.API_KEY -> {
-            client.usersApi.authMeGet()
-        }
-    }
 
 fun CurrentSeerr?.imageUrlBuilder(
     imageType: ImageType,
