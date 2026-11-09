@@ -805,4 +805,5 @@
     <string name="artist_source">Źródło artysty</string>
     <string name="managed_by_server">Zarządzane przez serwer</string>
     <string name="error">Błąd</string>
+    <string name="dolby_vision_invalid">Niepoprawne Dolby Vision</string>
 </resources>
