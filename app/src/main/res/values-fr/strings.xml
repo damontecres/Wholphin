@@ -218,7 +218,7 @@
     <string name="skip_forward_preference">Avancer</string>
     <string name="update_available">Mise à jour disponible</string>
     <string name="update_url_summary">URL utilisée pour vérifier les mises à jour de l’appli</string>
-    <string name="update_url">Mettre à jour l\'URL</string>
+    <string name="update_url">URL de mise à jour</string>
     <string name="font_size">Taille de la police</string>
     <string name="font_color">Couleur de la police</string>
     <string name="font_opacity">Opacité de la police</string>
