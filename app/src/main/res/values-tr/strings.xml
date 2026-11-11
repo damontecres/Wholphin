@@ -759,4 +759,5 @@
     <string name="convert_dovi_profile_7">Dolby Vision Profile 7\'yi 8.1\'e Dönüştür</string>
     <string name="convert_dovi_profile_7_summary">Profil 8\'i destekleyen ancak Profil 7\'yi desteklemeyen çözücülere sahip cihazlar için; çift katmanlı Profil 7\'yi çözücüye ulaşmadan önce tek katmanlı Profil 8.1\'e dönüştürür ve doğrudan oynatır</string>
     <string name="artist_source">Sanatçı Kaynağı</string>
+    <string name="dolby_vision_invalid">Geçersiz Dolby Vision</string>
 </resources>
