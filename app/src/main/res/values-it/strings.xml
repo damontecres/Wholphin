@@ -779,4 +779,8 @@
     <string name="home_settings_source_web">Client web utente</string>
     <string name="managed_by_server">Gestito dal server</string>
     <string name="chosen_by">Scelto da %1$s</string>
+    <string name="convert_dovi_profile_7">Converti Dolby Vision Profilo 7 in 8.1</string>
+    <string name="convert_dovi_profile_7_summary">Riscrive il Profilo 7 a doppio strato in Profilo 8.1 a singolo strato prima del decoder e lo riproduce in modalità diretta, per i dispositivi il cui decoder supporta il Profilo 8 ma non il Profilo 7</string>
+    <string name="artist_source">Sorgente artista</string>
+    <string name="dolby_vision_invalid">Dolby Vision non valido</string>
 </resources>
