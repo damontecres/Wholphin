@@ -516,7 +516,7 @@
     <string name="play_videos_during_slideshow">Odtwarzaj filmy podczas pokazu slajdów</string>
     <string name="instant_mix">Mieszanka</string>
     <string name="genres_in">Gatunki w %1$s</string>
-    <string name="recently_released_in">Ostatnio wydane w %1$s</string>
+    <string name="recently_released_in">Ostatnio wydane %1$s</string>
     <string name="home_rows">Rzędy na stronie głównej</string>
     <string name="use_series">Użyj obrazu serialu</string>
     <string name="add_row_for">Dodaj wiersz do: %1$s</string>
