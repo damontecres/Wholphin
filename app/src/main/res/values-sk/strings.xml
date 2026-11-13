@@ -805,4 +805,5 @@
     <string name="home_settings_source_web">Webový klient používateľa</string>
     <string name="managed_by_server">Spravované serverom</string>
     <string name="error">Chyba</string>
+    <string name="dolby_vision_invalid">Neplatný Dolby Vision formát</string>
 </resources>
