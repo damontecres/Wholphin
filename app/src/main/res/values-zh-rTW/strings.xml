@@ -736,4 +736,5 @@
     <string name="home_settings_source_web">來自網頁版</string>
     <string name="error">錯誤</string>
     <string name="managed_by_server">由伺服器管理</string>
+    <string name="dolby_vision_invalid">無效的杜比視界</string>
 </resources>
