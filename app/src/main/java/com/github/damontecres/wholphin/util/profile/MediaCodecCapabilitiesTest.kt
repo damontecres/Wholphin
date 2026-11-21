@@ -179,11 +179,18 @@ class MediaCodecCapabilitiesTest(
     private fun getAVCLevel(profile: Int): Int {
         val level = getDecoderLevel(MediaFormat.MIMETYPE_VIDEO_AVC, profile)
 
-        return avcLevels
-            .asReversed()
-            .find { item ->
-                level >= item.first
-            }?.second ?: 0
+        val detectedLevel =
+            avcLevels
+                .asReversed()
+                .find { item ->
+                    level >= item.first
+                }?.second ?: 0
+
+        return if (KnownDefects.avcLevel51Cap) {
+            minOf(detectedLevel, AvcLevel.LEVEL_5_1.level)
+        } else {
+            detectedLevel
+        }
     }
 
     fun supportsHevc(): Boolean = hasCodecForMime(MediaFormat.MIMETYPE_VIDEO_HEVC)
