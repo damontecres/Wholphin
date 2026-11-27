@@ -662,15 +662,25 @@ class PlaybackViewModel
                                 .indexOfFirst { it.id == item.id }
                                 .takeIf { it >= 0 }
                                 ?: currentState.liveTv.currentIndex
+                        val newerZapPending =
+                            currentState.liveTv.pendingIndex != null &&
+                                currentState.liveTv.pendingIndex != resolvedIndex
                         currentState.copy(
                             liveTv =
-                                currentState.liveTv.copy(
-                                    active = true,
-                                    currentIndex = resolvedIndex,
-                                    pendingIndex = null,
-                                    isTuning = false,
-                                    tuneStarted = false,
-                                ),
+                                if (newerZapPending) {
+                                    currentState.liveTv.copy(
+                                        active = true,
+                                        currentIndex = resolvedIndex,
+                                    )
+                                } else {
+                                    currentState.liveTv.copy(
+                                        active = true,
+                                        currentIndex = resolvedIndex,
+                                        pendingIndex = null,
+                                        isTuning = false,
+                                        tuneStarted = false,
+                                    )
+                                },
                         )
                     }
                 } else {
@@ -1624,32 +1634,32 @@ class PlaybackViewModel
                     Timber.d("Tuning channel %s (%s)", channel.name, channel.id)
                     val played = play(PlaylistItem.Media(channel), positionMs = 0L)
                     if (!played) {
-                        _state.update {
-                            it.copy(
-                                liveTv =
-                                    it.liveTv.copy(
-                                        pendingIndex = null,
-                                        isTuning = false,
-                                        tuneStarted = false,
-                                    ),
-                            )
-                        }
+                        clearPendingTuneIfMatching(index)
                     }
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
                     Timber.e(ex, "Error tuning channel %s", channel.id)
-                    _state.update {
-                        it.copy(
-                            liveTv =
-                                it.liveTv.copy(
-                                    pendingIndex = null,
-                                    isTuning = false,
-                                    tuneStarted = false,
-                                ),
-                        )
-                    }
+                    clearPendingTuneIfMatching(index)
                     showToast(context, "Error tuning channel: ${ex.localizedMessage}", Toast.LENGTH_SHORT)
+                }
+            }
+        }
+
+        private fun clearPendingTuneIfMatching(index: Int) {
+            _state.update { currentState ->
+                val pending = currentState.liveTv.pendingIndex
+                if (pending == null || pending == index) {
+                    currentState.copy(
+                        liveTv =
+                            currentState.liveTv.copy(
+                                pendingIndex = null,
+                                isTuning = false,
+                                tuneStarted = false,
+                            ),
+                    )
+                } else {
+                    currentState
                 }
             }
         }

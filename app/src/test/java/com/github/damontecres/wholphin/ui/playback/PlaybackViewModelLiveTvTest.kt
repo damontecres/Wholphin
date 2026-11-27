@@ -340,9 +340,13 @@ class PlaybackViewModelLiveTvTest {
             advanceTimeBy(PlaybackViewModel.ZAP_DEBOUNCE_MS + 10)
             runCurrent()
 
-            // Complete ch2; ch2 finishes cleanly and then ch3 tunes
+            // Complete ch2; while ch3 is still pending, banner must NOT snap back to ch2 or clear isTuning
             ch2Gate.complete(Unit)
             runCurrent()
+            assertEquals(1, vm.state.value.liveTv.currentIndex)
+            assertEquals(2, vm.state.value.liveTv.pendingIndex)
+            assertTrue(vm.state.value.liveTv.isTuning)
+
             advanceTimeBy(PlaybackViewModel.ZAP_DEBOUNCE_MS + 50)
             runCurrent()
 
