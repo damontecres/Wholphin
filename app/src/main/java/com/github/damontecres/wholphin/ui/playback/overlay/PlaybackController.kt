@@ -63,15 +63,22 @@ fun PlaybackController(
     currentSegment: MediaSegmentDto?,
     onChangeState: (OverlayViewState) -> Unit,
     modifier: Modifier = Modifier,
+    isLiveTv: Boolean = false,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
+    val liveSubtitle =
+        if (isLiveTv) {
+            item?.data?.currentProgram?.name ?: item?.subtitleLong
+        } else {
+            item?.subtitleLong
+        }
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier,
     ) {
         Controller(
             title = item?.title,
-            subtitle = item?.subtitleLong,
+            subtitle = liveSubtitle,
             player = player,
             controllerViewState = controllerViewState,
             showPlay = showPlay,
@@ -86,6 +93,7 @@ fun PlaybackController(
             onSeekProgress = onSeekBarChange,
             seekBarInteractionSource = seekBarInteractionSource,
             currentSegment = currentSegment,
+            isLiveTv = isLiveTv,
             modifier = Modifier,
         )
         when (nextState) {
@@ -148,6 +156,7 @@ fun Controller(
     currentSegment: MediaSegmentDto?,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    isLiveTv: Boolean = false,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val seekBarFocused by seekBarInteractionSource.collectIsFocusedAsState()
@@ -200,28 +209,30 @@ fun Controller(
                     )
                 }
 
-                val context = LocalContext.current
-                var endTimeStr by remember { mutableStateOf("...") }
-                LaunchedEffect(player, context) {
-                    while (isActive) {
-                        val remaining =
-                            (player.duration - player.currentPosition)
-                                .div(player.playbackParameters.speed)
-                                .toLong()
-                                .milliseconds
-                        val endTime = LocalTime.now().plusSeconds(remaining.inWholeSeconds)
-                        endTimeStr = formatTime(context, endTime)
-                        delay(1.seconds)
+                if (!isLiveTv && player.duration > 0) {
+                    val context = LocalContext.current
+                    var endTimeStr by remember { mutableStateOf("...") }
+                    LaunchedEffect(player, context) {
+                        while (isActive) {
+                            val remaining =
+                                (player.duration - player.currentPosition)
+                                    .div(player.playbackParameters.speed)
+                                    .toLong()
+                                    .milliseconds
+                            val endTime = LocalTime.now().plusSeconds(remaining.inWholeSeconds)
+                            endTimeStr = formatTime(context, endTime)
+                            delay(1.seconds)
+                        }
                     }
+                    Text(
+                        text = stringResource(R.string.ends_at, endTimeStr),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier =
+                            Modifier
+                                .padding(end = 32.dp),
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.ends_at, endTimeStr),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier =
-                        Modifier
-                            .padding(end = 32.dp),
-                )
             }
         }
         PlaybackControls(

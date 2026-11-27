@@ -13,6 +13,27 @@ import com.github.damontecres.wholphin.util.LoadingState
 import io.github.peerless2012.ass.media.AssHandler
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 
+data class ZapEvent(
+    val index: Int,
+    val direction: ZapDirection,
+    val sequence: Long,
+)
+
+data class LiveTvPlaybackState(
+    val active: Boolean = false,
+    val channels: List<BaseItem> = emptyList(),
+    val currentIndex: Int = -1,
+    val pendingIndex: Int? = null,
+    val isTuning: Boolean = false,
+    val lastZap: ZapEvent? = null,
+    val carouselVisible: Boolean = false,
+    val channelsFetchedAtMs: Long = 0L,
+) {
+    val activeIndex: Int get() = pendingIndex ?: currentIndex
+    val activeChannel: BaseItem? get() = channels.getOrNull(activeIndex)
+    val hasChannels: Boolean get() = channels.size > 1
+}
+
 data class PlaybackState(
     val loading: LoadingState = LoadingState.Loading,
     val currentMediaInfo: CurrentMediaInfo = CurrentMediaInfo.EMPTY,
@@ -25,6 +46,7 @@ data class PlaybackState(
     val playlistIndex: Int = 0,
     val playlist: Playlist = Playlist(emptyList()),
     val maxBitrate: Long = -1L,
+    val liveTv: LiveTvPlaybackState = LiveTvPlaybackState(),
 ) {
     val hasNext: Boolean get() = (playlistIndex + 1) < playlist.items.size
     val hasPrevious: Boolean get() = playlistIndex > 0

@@ -172,20 +172,22 @@ fun PlaybackControls(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        SeekBar(
-            player = player,
-            controllerViewState = controllerViewState,
-            onSeekProgress = onSeekProgress,
-            interactionSource = seekBarInteractionSource,
-            isEnabled = seekEnabled,
-            intervals = seekBarIntervals,
-            seekBack = seekBack,
-            seekForward = seekForward,
-            modifier =
-                Modifier
-                    .padding(vertical = 0.dp)
-                    .fillMaxWidth(.95f),
-        )
+        if (seekEnabled) {
+            SeekBar(
+                player = player,
+                controllerViewState = controllerViewState,
+                onSeekProgress = onSeekProgress,
+                interactionSource = seekBarInteractionSource,
+                isEnabled = seekEnabled,
+                intervals = seekBarIntervals,
+                seekBack = seekBack,
+                seekForward = seekForward,
+                modifier =
+                    Modifier
+                        .padding(vertical = 0.dp)
+                        .fillMaxWidth(.95f),
+            )
+        }
         Box(
             modifier =
                 Modifier
@@ -206,6 +208,7 @@ fun PlaybackControls(
                 showPlay = showPlay,
                 previousEnabled = previousEnabled,
                 nextEnabled = nextEnabled,
+                seekEnabled = seekEnabled,
                 seekBack = seekBack,
                 seekForward = seekForward,
                 skipBackOnResume = skipBackOnResume,
@@ -405,6 +408,7 @@ fun PlaybackButtons(
     skipBackOnResume: Duration?,
     seekForward: Duration,
     modifier: Modifier = Modifier,
+    seekEnabled: Boolean = true,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
@@ -420,14 +424,16 @@ fun PlaybackButtons(
                 enabled = previousEnabled,
                 onControllerInteraction = onControllerInteraction,
             )
-            PlaybackButton(
-                iconRes = R.drawable.baseline_fast_rewind_24,
-                onClick = {
-                    onControllerInteraction.invoke()
-                    player.seekBack(seekBack)
-                },
-                onControllerInteraction = onControllerInteraction,
-            )
+            if (seekEnabled) {
+                PlaybackButton(
+                    iconRes = R.drawable.baseline_fast_rewind_24,
+                    onClick = {
+                        onControllerInteraction.invoke()
+                        player.seekBack(seekBack)
+                    },
+                    onControllerInteraction = onControllerInteraction,
+                )
+            }
             PlaybackButton(
                 modifier = Modifier.focusRequester(initialFocusRequester),
                 iconRes = if (showPlay) R.drawable.baseline_play_arrow_24 else R.drawable.baseline_pause_24,
@@ -444,14 +450,16 @@ fun PlaybackButtons(
                 },
                 onControllerInteraction = onControllerInteraction,
             )
-            PlaybackButton(
-                iconRes = R.drawable.baseline_fast_forward_24,
-                onClick = {
-                    onControllerInteraction.invoke()
-                    player.seekForward(seekForward)
-                },
-                onControllerInteraction = onControllerInteraction,
-            )
+            if (seekEnabled) {
+                PlaybackButton(
+                    iconRes = R.drawable.baseline_fast_forward_24,
+                    onClick = {
+                        onControllerInteraction.invoke()
+                        player.seekForward(seekForward)
+                    },
+                    onControllerInteraction = onControllerInteraction,
+                )
+            }
             PlaybackButton(
                 iconRes = R.drawable.baseline_skip_next_24,
                 onClick = {

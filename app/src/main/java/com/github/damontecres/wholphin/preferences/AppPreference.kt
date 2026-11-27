@@ -1103,6 +1103,30 @@ sealed interface AppPreference<Pref, T> {
                 summaryOn = R.string.enabled,
                 summaryOff = R.string.disabled,
             )
+        val LiveTvDpadZap =
+            AppChoicePreference<AppPreferences, LiveTvDpadZapMode>(
+                title = R.string.live_tv_dpad_zap_mode,
+                defaultValue = LiveTvDpadZapMode.LIVE_TV_ZAP_UP_DOWN,
+                getter = { it.interfacePreferences.liveTvPreferences.dpadZapMode },
+                setter = { prefs, value ->
+                    prefs.updateLiveTvPreferences { dpadZapMode = value }
+                },
+                displayValues = R.array.live_tv_dpad_zap_options,
+                indexToValue = {
+                    when (it) {
+                        1 -> LiveTvDpadZapMode.LIVE_TV_ZAP_DISABLED
+                        else -> LiveTvDpadZapMode.LIVE_TV_ZAP_UP_DOWN
+                    }
+                },
+                valueToIndex = {
+                    when (it) {
+                        LiveTvDpadZapMode.LIVE_TV_ZAP_DISABLED -> 1
+                        LiveTvDpadZapMode.LIVE_TV_ZAP_UP_DOWN,
+                        LiveTvDpadZapMode.UNRECOGNIZED,
+                        -> 0
+                    }
+                },
+            )
 
         val SeerrIntegration =
             AppClickablePreference<AppPreferences>(
@@ -1408,6 +1432,7 @@ val liveTvPreferences =
         AppPreference.LiveTvFavoriteChannelsBeginning,
         AppPreference.LiveTvChannelSortByWatched,
         AppPreference.LiveTvColorCodePrograms,
+        AppPreference.LiveTvDpadZap,
     )
 
 val screensaverPreferences =

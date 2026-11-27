@@ -4,7 +4,11 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.ui.toServerString
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.liveTvApi
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.SortOrder
 import org.jellyfin.sdk.model.api.TimerInfoDto
+import org.jellyfin.sdk.model.api.request.GetLiveTvChannelsRequest
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -18,6 +22,37 @@ class LiveTvService
     constructor(
         private val api: ApiClient,
     ) {
+        /**
+         * Fetch Live TV channels ordered according to user preferences
+         */
+        suspend fun getChannels(
+            userId: UUID?,
+            sortByRecentlyWatched: Boolean,
+            favoriteChannelsAtBeginning: Boolean,
+            addCurrentProgram: Boolean = false,
+        ): List<BaseItemDto> =
+            api.liveTvApi
+                .getLiveTvChannels(
+                    GetLiveTvChannelsRequest(
+                        startIndex = 0,
+                        userId = userId,
+                        enableFavoriteSorting = favoriteChannelsAtBeginning,
+                        sortBy =
+                            if (sortByRecentlyWatched) {
+                                listOf(ItemSortBy.DATE_PLAYED)
+                            } else {
+                                null
+                            },
+                        sortOrder =
+                            if (sortByRecentlyWatched) {
+                                SortOrder.DESCENDING
+                            } else {
+                                null
+                            },
+                        addCurrentProgram = addCurrentProgram,
+                    ),
+                ).content.items
+
         /**
          * Fetch a tv program by ID
          */
