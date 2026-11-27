@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -55,6 +56,7 @@ import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import kotlinx.coroutines.delay
 import org.jellyfin.sdk.model.api.ImageType
+import timber.log.Timber
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -85,16 +87,23 @@ fun LiveTvChannelCarousel(
             window.setDimAmount(0f)
         }
 
-        LiveTvChannelCarouselContent(
-            channels = channels,
-            currentIndex = currentIndex,
-            onSelectChannel = onSelectChannel,
-            onUserInteraction = onUserInteraction,
-            onIdleTimeout = onDismiss,
-            logoUrlProvider = logoUrlProvider,
-            idleTimeoutMs = idleTimeoutMs,
-            modifier = modifier,
-        )
+        Timber.d("LiveTvChannelCarousel shown: channels=%s, current=%s", channels.size, currentIndex)
+        // The dialog window is full width (so gravity can't be relied on); anchor the content to the bottom ourselves
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            LiveTvChannelCarouselContent(
+                channels = channels,
+                currentIndex = currentIndex,
+                onSelectChannel = onSelectChannel,
+                onUserInteraction = onUserInteraction,
+                onIdleTimeout = onDismiss,
+                logoUrlProvider = logoUrlProvider,
+                idleTimeoutMs = idleTimeoutMs,
+                modifier = modifier,
+            )
+        }
     }
 }
 

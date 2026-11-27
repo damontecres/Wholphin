@@ -144,6 +144,32 @@ class PlaybackKeyHandlerLiveTvTest {
     }
 
     @Test
+    fun `KeyDown of Left Right and Enter is consumed on Live TV so Compose does not move focus away`() {
+        val h = Harness()
+        listOf(
+            AndroidKeyEvent.KEYCODE_DPAD_LEFT,
+            AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
+            AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+        ).forEach { keyCode ->
+            assertTrue(
+                "KeyDown for $keyCode must be consumed",
+                h.handler.onKeyEvent(keyDown(keyCode)),
+            )
+        }
+        // Acting happens on KeyUp, not KeyDown
+        assertEquals(0, h.carouselOpens)
+        assertFalse(h.controllerViewState.controlsVisible)
+    }
+
+    @Test
+    fun `KeyDown is not consumed while the OSD is visible so the OSD buttons keep their focus navigation`() {
+        val h = Harness(controlsVisible = true)
+        assertFalse(h.handler.onKeyEvent(keyDown(AndroidKeyEvent.KEYCODE_DPAD_LEFT)))
+        assertFalse(h.handler.onKeyEvent(keyDown(AndroidKeyEvent.KEYCODE_DPAD_RIGHT)))
+        assertEquals(0, h.carouselOpens)
+    }
+
+    @Test
     fun `Enter shows controls and never triggers oneClickPause on Live TV`() {
         val h = Harness(oneClickPause = true)
         assertTrue(h.handler.onKeyEvent(keyUp(AndroidKeyEvent.KEYCODE_DPAD_CENTER)))

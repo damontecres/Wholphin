@@ -1520,10 +1520,41 @@ class PlaybackViewModel
                     )
                 }
             }
-            targetIndex?.let { zapChannelTargets.tryEmit(it) }
+            targetIndex?.let {
+                zapChannelTargets.tryEmit(it)
+                prefetchChannelLogos(it)
+            }
+        }
+
+        private val prefetchedLogoIds = mutableSetOf<UUID>()
+
+        /**
+         * Warm the image cache for the channels around [centerIndex] so logos are already there when the banner
+         * rolls to them instead of popping in mid-animation
+         */
+        private fun prefetchChannelLogos(centerIndex: Int) {
+            viewModelScope.launchIO {
+                val channels = state.value.liveTv.channels
+                val list = LiveTvChannelList(channels, centerIndex)
+                (-LOGO_PREFETCH_RADIUS..LOGO_PREFETCH_RADIUS).forEach { delta ->
+                    channels.getOrNull(list.stepBy(centerIndex, delta))?.let { channel ->
+                        if (prefetchedLogoIds.add(channel.id)) {
+                            imageUrlService.getItemImageUrl(channel, ImageType.PRIMARY)?.takeIf { it.isNotBlank() }?.let { url ->
+                                context.imageLoader.enqueue(
+                                    ImageRequest
+                                        .Builder(context)
+                                        .data(url)
+                                        .build(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         fun openChannelCarousel() {
+            Timber.d("openChannelCarousel: channels=%s", state.value.liveTv.channels.size)
             val shouldRefresh =
                 System.currentTimeMillis() - state.value.liveTv.channelsFetchedAtMs > CHANNEL_CACHE_TTL_MS
             _state.update {
@@ -1572,14 +1603,20 @@ class PlaybackViewModel
                     return
                 }
                 try {
+                    // Close the previous live stream and wait for the server to acknowledge before opening the next,
+                    // otherwise both streams are briefly open and tuners/provider connections can be exhausted (HTTP 500)
+                    val previousListener = this@PlaybackViewModel.activityListener
+                    this@PlaybackViewModel.activityListener = null
                     withContext(WholphinDispatchers.Main) {
-                        this@PlaybackViewModel.activityListener?.let {
-                            it.release()
-                            player.removeListener(it)
-                        }
-                        this@PlaybackViewModel.activityListener = null
+                        previousListener?.let { player.removeListener(it) }
+                    }
+                    previousListener?.let {
+                        withContext(WholphinDispatchers.Main) { it.releaseAndAwait() }
+                    }
+                    withContext(WholphinDispatchers.Main) {
                         player.stop()
                     }
+                    Timber.d("Tuning channel %s (%s)", channel.name, channel.id)
                     val played = play(PlaylistItem.Media(channel), positionMs = 0L)
                     if (!played) {
                         _state.update {
@@ -1611,7 +1648,8 @@ class PlaybackViewModel
         }
 
         companion object {
-            internal const val ZAP_DEBOUNCE_MS = 350L
+            internal const val ZAP_DEBOUNCE_MS = 500L
+            private const val LOGO_PREFETCH_RADIUS = 5
             internal const val CHANNEL_CACHE_TTL_MS = 60_000L
         }
 

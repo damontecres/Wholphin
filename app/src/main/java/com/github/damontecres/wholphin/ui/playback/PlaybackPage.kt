@@ -16,6 +16,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -101,6 +102,8 @@ import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.Media3SubtitleOverride
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.extensions.ticks
 import timber.log.Timber
@@ -490,48 +493,10 @@ fun PlaybackPageContent(
 
             // The playback controls
 
-            var showChannelBanner by remember { mutableStateOf(false) }
-            LaunchedEffect(
-                state.liveTv.lastZap?.sequence,
-                state.liveTv.isTuning,
-                controllerViewState.controlsVisible,
-                state.liveTv.carouselVisible,
-            ) {
-                if (!isLiveTv ||
-                    state.liveTv.lastZap == null ||
-                    controllerViewState.controlsVisible ||
-                    state.liveTv.carouselVisible
-                ) {
-                    showChannelBanner = false
-                } else {
-                    showChannelBanner = true
-                    if (!state.liveTv.isTuning) {
-                        delay(3.seconds)
-                        showChannelBanner = false
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = showChannelBanner && state.liveTv.activeChannel != null,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 28.dp),
-            ) {
-                val zap = state.liveTv.lastZap
-                val bannerChannel = state.liveTv.activeChannel
-                if (zap != null && bannerChannel != null) {
-                    LiveTvChannelBanner(
-                        channel = bannerChannel,
-                        direction = zap.direction,
-                        zapSequence = zap.sequence,
-                        isTuning = state.liveTv.isTuning,
-                    )
-                }
-            }
+            LiveTvZapOverlay(
+                viewModel = viewModel,
+                controlsVisible = controllerViewState.controlsVisible,
+            )
 
             PlaybackOverlay(
                 modifier =
@@ -861,5 +826,55 @@ fun PlaybackPageContent(
             enableSubtitleDelay = player is MpvPlayer,
             enableVideoScale = player !is MpvPlayer,
         )
+    }
+}
+
+/**
+ * The Live TV channel banner shown while zapping.
+ *
+ * It observes only the [LiveTvPlaybackState] (not the whole [PlaybackState]) so frequent playback updates such as
+ * analytics don't recompose it while its rolling animation is running.
+ */
+@Composable
+private fun BoxScope.LiveTvZapOverlay(
+    viewModel: PlaybackViewModel,
+    controlsVisible: Boolean,
+) {
+    val liveTv by remember(viewModel) {
+        viewModel.state.map { it.liveTv }.distinctUntilChanged()
+    }.collectAsState(viewModel.state.value.liveTv)
+
+    var showBanner by remember { mutableStateOf(false) }
+    LaunchedEffect(liveTv.lastZap?.sequence, liveTv.isTuning, controlsVisible, liveTv.carouselVisible) {
+        if (!liveTv.active || liveTv.lastZap == null || controlsVisible || liveTv.carouselVisible) {
+            showBanner = false
+        } else {
+            showBanner = true
+            if (!liveTv.isTuning) {
+                delay(3.seconds)
+                showBanner = false
+            }
+        }
+    }
+
+    val zap = liveTv.lastZap
+    val channel = liveTv.activeChannel
+    AnimatedVisibility(
+        visible = showBanner && zap != null && channel != null,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(250)),
+        modifier =
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 28.dp),
+    ) {
+        if (zap != null && channel != null) {
+            LiveTvChannelBanner(
+                channel = channel,
+                direction = zap.direction,
+                zapSequence = zap.sequence,
+                isTuning = liveTv.isTuning,
+            )
+        }
     }
 }

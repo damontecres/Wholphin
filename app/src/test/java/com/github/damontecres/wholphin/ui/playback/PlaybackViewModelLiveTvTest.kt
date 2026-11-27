@@ -33,6 +33,7 @@ import com.github.damontecres.wholphin.util.configure
 import com.github.damontecres.wholphin.util.reset
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -355,10 +356,12 @@ class PlaybackViewModelLiveTvTest {
             vm.tuneChannelFromCarousel(BaseItem(ch2, false))
             runCurrent()
 
-            coVerify(atLeast = 1) {
+            // The previous stream must be closed (and acknowledged) before the next one is opened
+            coVerifyOrder {
                 mockSessionApi.reportPlaybackStopped(
                     match<PlaybackStopInfo> { it.itemId == ch1.id && it.liveStreamId == "live-${ch1.id}" },
                 )
+                mockMediaInfoApi.getPostedPlaybackInfo(ch2.id, any())
             }
         }
 

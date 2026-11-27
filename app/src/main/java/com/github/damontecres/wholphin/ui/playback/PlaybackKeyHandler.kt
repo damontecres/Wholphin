@@ -161,7 +161,11 @@ class PlaybackKeyHandler(
         }
 
         if (it.type != KeyEventType.KeyUp) {
-            return false
+            // These keys are acted on at KeyUp. The KeyDown must still be consumed while the controls are hidden,
+            // otherwise Compose runs a focus search for unhandled D-pad keys which can move focus away from the
+            // player surface so the KeyUp never reaches this handler (same reason VOD consumes it in handleHoldSkip)
+            return !controllerViewState.controlsVisible &&
+                (isDirectionalDpad(it) || isEnterKey(it) || isControllerMedia(it))
         }
 
         var result = true

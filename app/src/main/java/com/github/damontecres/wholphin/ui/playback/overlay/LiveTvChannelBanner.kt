@@ -2,6 +2,10 @@ package com.github.damontecres.wholphin.ui.playback.overlay
 
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,7 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -48,10 +52,17 @@ import org.jellyfin.sdk.model.api.ImageType
 import java.time.Duration
 import java.time.LocalDateTime
 
+private val BannerWidth = 560.dp
+private val BannerHeight = 88.dp
+private val LogoSize = 52.dp
+private val TuningSlotWidth = 92.dp
+private const val ROLL_DURATION_MS = 200
+
 /**
  * Brief bottom banner shown when zapping Live TV channels.
- * Animates directionally (rolling up or down) to give immediate situational feedback
- * before the debounced stream tune completes.
+ *
+ * Only the content rolls (up or down depending on [direction]); the surface itself has a fixed size and every slot
+ * (logo, tuning indicator) reserves its space, so nothing re-measures while the animation runs.
  */
 @Composable
 fun LiveTvChannelBanner(
@@ -73,35 +84,32 @@ fun LiveTvChannelBanner(
         shape = RoundedCornerShape(12.dp),
         modifier =
             modifier
-                .widthIn(min = 360.dp, max = 560.dp)
+                .width(BannerWidth)
+                .height(BannerHeight)
                 .testTag(LiveTvBannerTags.CONTAINER),
     ) {
         AnimatedContent(
-            targetState = BannerContentState(zapSequence, channel, direction, logoUrl),
+            targetState = BannerContentState(zapSequence, channel, direction),
+            contentKey = { it.sequence },
             label = "LiveTvChannelBannerRoll",
             transitionSpec = {
-                val enterOffset: (Int) -> Int = { fullHeight ->
-                    when (targetState.direction) {
-                        ZapDirection.DOWN_THE_LIST -> fullHeight
-                        ZapDirection.UP_THE_LIST -> -fullHeight
-                    }
-                }
-                val exitOffset: (Int) -> Int = { fullHeight ->
-                    when (targetState.direction) {
-                        ZapDirection.DOWN_THE_LIST -> -fullHeight
-                        ZapDirection.UP_THE_LIST -> fullHeight
-                    }
-                }
-                (slideInVertically(tween(220), initialOffsetY = enterOffset) + fadeIn(tween(180)))
-                    .togetherWith(
-                        slideOutVertically(tween(220), targetOffsetY = exitOffset) + fadeOut(tween(140)),
-                    )
+                // DOWN_THE_LIST: new content enters from below, old leaves upward. UP_THE_LIST is the mirror.
+                val sign = if (targetState.direction == ZapDirection.DOWN_THE_LIST) 1 else -1
+                ContentTransform(
+                    targetContentEnter =
+                        slideInVertically(tween(ROLL_DURATION_MS, easing = FastOutSlowInEasing)) { sign * it } +
+                            fadeIn(tween(ROLL_DURATION_MS)),
+                    initialContentExit =
+                        slideOutVertically(tween(ROLL_DURATION_MS, easing = FastOutSlowInEasing)) { -sign * it } +
+                            fadeOut(tween(ROLL_DURATION_MS)),
+                    sizeTransform = SizeTransform(clip = true) { _, _ -> snap() },
+                )
             },
         ) { target ->
             LiveTvChannelBannerContent(
                 channel = target.channel,
                 direction = target.direction,
-                logoUrl = target.logoUrl,
+                logoUrl = if (target.sequence == zapSequence) logoUrl else null,
                 isTuning = isTuning,
             )
         }
@@ -112,7 +120,6 @@ private data class BannerContentState(
     val sequence: Long,
     val channel: BaseItem,
     val direction: ZapDirection,
-    val logoUrl: String?,
 )
 
 @Composable
@@ -126,6 +133,8 @@ private fun LiveTvChannelBannerContent(
     val program = channel.data.currentProgram
     val channelNumber = channel.data.channelNumber
     val channelName = channel.data.channelName ?: channel.name ?: ""
+    // The outgoing content keeps rendering during the roll, so resolve its own logo instead of the incoming one
+    val ownLogoUrl = logoUrl ?: LocalImageUrlService.current.rememberImageUrl(channel, ImageType.PRIMARY)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -133,24 +142,31 @@ private fun LiveTvChannelBannerContent(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .height(BannerHeight)
+                .padding(horizontal = 16.dp)
                 .testTag(LiveTvBannerTags.CONTENT),
     ) {
         Text(
             text = if (direction == ZapDirection.UP_THE_LIST) "▲" else "▼",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.width(20.dp),
         )
-        if (logoUrl.isNotNullOrBlank()) {
-            AsyncImage(
-                model = logoUrl,
-                contentDescription = channelName,
-                contentScale = ContentScale.Fit,
-                modifier =
-                    Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(6.dp)),
-            )
+        Box(
+            modifier = Modifier.size(LogoSize),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (ownLogoUrl.isNotNullOrBlank()) {
+                AsyncImage(
+                    model = ownLogoUrl,
+                    contentDescription = channelName,
+                    contentScale = ContentScale.Fit,
+                    modifier =
+                        Modifier
+                            .size(LogoSize)
+                            .clip(RoundedCornerShape(6.dp)),
+                )
+            }
         }
         Column(
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -177,50 +193,61 @@ private fun LiveTvChannelBannerContent(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            if (program != null && program.name.isNotNullOrBlank()) {
-                val timeRange = remember(program.id) { formatProgramTimeRange(context, program) }
-                val progress = remember(program.id) { calculateProgramProgress(program) }
-                Text(
-                    text =
-                        listOfNotNull(program.name, timeRange).joinToString(" • "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            val timeRange = remember(program?.id) { program?.let { formatProgramTimeRange(context, it) } }
+            Text(
+                text =
+                    listOfNotNull(program?.name?.takeIf { it.isNotBlank() }, timeRange)
+                        .joinToString(" • "),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val progress = remember(program?.id) { program?.let { calculateProgramProgress(it) } }
+            Box(
+                modifier =
+                    Modifier
+                        .padding(top = 4.dp)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(
+                            if (progress != null) {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
+                            } else {
+                                androidx.compose.ui.graphics.Color.Transparent
+                            },
+                        ),
+            ) {
                 if (progress != null) {
                     Box(
                         modifier =
                             Modifier
-                                .padding(top = 4.dp)
-                                .fillMaxWidth()
+                                .fillMaxWidth(progress)
                                 .height(3.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)),
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth(progress)
-                                    .height(3.dp)
-                                    .background(MaterialTheme.colorScheme.primary),
-                        )
-                    }
+                                .background(MaterialTheme.colorScheme.primary),
+                    )
                 }
             }
         }
-        if (isTuning) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.testTag(LiveTvBannerTags.TUNING),
-            ) {
-                CircularProgress(modifier = Modifier.size(16.dp))
-                Text(
-                    text = stringResource(R.string.live_tv_tuning),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        // Fixed slot so the indicator appearing/disappearing never re-measures the text column
+        Box(
+            modifier = Modifier.width(TuningSlotWidth),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            if (isTuning) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.testTag(LiveTvBannerTags.TUNING),
+                ) {
+                    CircularProgress(modifier = Modifier.size(16.dp))
+                    Text(
+                        text = stringResource(R.string.live_tv_tuning),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
