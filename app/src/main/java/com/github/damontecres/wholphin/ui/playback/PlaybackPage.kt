@@ -874,6 +874,8 @@ private fun BoxScope.LiveTvZapOverlay(
                 direction = zap.direction,
                 zapSequence = zap.sequence,
                 isTuning = liveTv.isTuning,
+                tuneStarted = liveTv.tuneStarted,
+                countdownMs = PlaybackViewModel.ZAP_DEBOUNCE_MS,
             )
         }
     }

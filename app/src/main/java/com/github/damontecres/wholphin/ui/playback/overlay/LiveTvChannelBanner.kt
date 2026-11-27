@@ -4,7 +4,9 @@ import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -12,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,10 +27,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -57,6 +65,7 @@ private val BannerHeight = 88.dp
 private val LogoSize = 52.dp
 private val TuningSlotWidth = 92.dp
 private const val ROLL_DURATION_MS = 200
+private const val DEFAULT_COUNTDOWN_MS = 500L
 
 /**
  * Brief bottom banner shown when zapping Live TV channels.
@@ -72,6 +81,8 @@ fun LiveTvChannelBanner(
     isTuning: Boolean,
     modifier: Modifier = Modifier,
     logoUrlOverride: String? = null,
+    tuneStarted: Boolean = false,
+    countdownMs: Long = DEFAULT_COUNTDOWN_MS,
 ) {
     val logoUrl =
         logoUrlOverride ?: LocalImageUrlService.current.rememberImageUrl(channel, ImageType.PRIMARY)
@@ -111,6 +122,9 @@ fun LiveTvChannelBanner(
                 direction = target.direction,
                 logoUrl = if (target.sequence == zapSequence) logoUrl else null,
                 isTuning = isTuning,
+                tuneStarted = tuneStarted,
+                zapSequence = zapSequence,
+                countdownMs = countdownMs,
             )
         }
     }
@@ -128,6 +142,9 @@ private fun LiveTvChannelBannerContent(
     direction: ZapDirection,
     logoUrl: String?,
     isTuning: Boolean,
+    tuneStarted: Boolean,
+    zapSequence: Long,
+    countdownMs: Long,
 ) {
     val context = LocalContext.current
     val program = channel.data.currentProgram
@@ -236,20 +253,55 @@ private fun LiveTvChannelBannerContent(
             contentAlignment = Alignment.CenterEnd,
         ) {
             if (isTuning) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.testTag(LiveTvBannerTags.TUNING),
-                ) {
-                    CircularProgress(modifier = Modifier.size(16.dp))
-                    Text(
-                        text = stringResource(R.string.live_tv_tuning),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (tuneStarted) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.testTag(LiveTvBannerTags.TUNING),
+                    ) {
+                        CircularProgress(modifier = Modifier.size(16.dp))
+                        Text(
+                            text = stringResource(R.string.live_tv_tuning),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    // Every new zap restarts the countdown, exactly like the debounce it visualises
+                    CountdownRing(
+                        sequence = zapSequence,
+                        durationMs = countdownMs,
+                        modifier = Modifier.testTag(LiveTvBannerTags.COUNTDOWN),
                     )
                 }
             }
         }
+    }
+}
+
+/**
+ * A ring that drains over [durationMs] to show when the channel will actually switch.
+ * Restarts whenever [sequence] changes. The progress is only read while drawing so it never recomposes.
+ */
+@Composable
+private fun CountdownRing(
+    sequence: Long,
+    durationMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val progress = remember(sequence) { Animatable(1f) }
+    LaunchedEffect(sequence, durationMs) {
+        progress.snapTo(1f)
+        progress.animateTo(0f, tween(durationMs.toInt(), easing = LinearEasing))
+    }
+    val color = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
+    Canvas(modifier = modifier.size(26.dp)) {
+        val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+        val inset = stroke.width / 2
+        val arcSize = Size(size.width - stroke.width, size.height - stroke.width)
+        drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = stroke)
+        drawArc(color, -90f, 360f * progress.value, false, Offset(inset, inset), arcSize, style = stroke)
     }
 }
 
@@ -281,4 +333,5 @@ object LiveTvBannerTags {
     const val CONTAINER = "livetv_banner_container"
     const val CONTENT = "livetv_banner_content"
     const val TUNING = "livetv_banner_tuning"
+    const val COUNTDOWN = "livetv_banner_countdown"
 }

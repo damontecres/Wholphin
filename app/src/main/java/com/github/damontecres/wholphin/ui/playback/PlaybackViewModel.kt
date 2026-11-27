@@ -669,6 +669,7 @@ class PlaybackViewModel
                                     currentIndex = resolvedIndex,
                                     pendingIndex = null,
                                     isTuning = false,
+                                    tuneStarted = false,
                                 ),
                         )
                     }
@@ -1515,6 +1516,7 @@ class PlaybackViewModel
                             liveTv.copy(
                                 pendingIndex = nextIndex,
                                 isTuning = true,
+                                tuneStarted = false,
                                 lastZap = ZapEvent(nextIndex, direction, zapSequence),
                             ),
                     )
@@ -1582,6 +1584,7 @@ class PlaybackViewModel
                             carouselVisible = false,
                             pendingIndex = if (index >= 0) index else it.liveTv.pendingIndex,
                             isTuning = if (index >= 0) true else it.liveTv.isTuning,
+                            tuneStarted = if (index >= 0) true else it.liveTv.tuneStarted,
                         ),
                 )
             }
@@ -1598,11 +1601,13 @@ class PlaybackViewModel
                 val channel = liveTv.channels.getOrNull(index) ?: return
                 if (channel.id == itemId && liveTv.pendingIndex == null) {
                     _state.update {
-                        it.copy(liveTv = it.liveTv.copy(isTuning = false))
+                        it.copy(liveTv = it.liveTv.copy(isTuning = false, tuneStarted = false))
                     }
                     return
                 }
                 try {
+                    // Countdown is over: the banner switches from the countdown ring to "Tuning…"
+                    _state.update { it.copy(liveTv = it.liveTv.copy(tuneStarted = true)) }
                     // Close the previous live stream and wait for the server to acknowledge before opening the next,
                     // otherwise both streams are briefly open and tuners/provider connections can be exhausted (HTTP 500)
                     val previousListener = this@PlaybackViewModel.activityListener
@@ -1625,6 +1630,7 @@ class PlaybackViewModel
                                     it.liveTv.copy(
                                         pendingIndex = null,
                                         isTuning = false,
+                                        tuneStarted = false,
                                     ),
                             )
                         }
@@ -1639,6 +1645,7 @@ class PlaybackViewModel
                                 it.liveTv.copy(
                                     pendingIndex = null,
                                     isTuning = false,
+                                    tuneStarted = false,
                                 ),
                         )
                     }

@@ -266,6 +266,8 @@ class PlaybackViewModelLiveTvTest {
             vm.zapChannel(ZapDirection.DOWN_THE_LIST)
             assertEquals(1, vm.state.value.liveTv.pendingIndex)
             assertTrue(vm.state.value.liveTv.isTuning)
+            // Still counting down: the stream isn't being opened yet
+            assertFalse(vm.state.value.liveTv.tuneStarted)
             assertEquals(ZapDirection.DOWN_THE_LIST, vm.state.value.liveTv.lastZap?.direction)
             // Not yet tuned before debounce
             coVerify(exactly = 1) { mockMediaInfoApi.getPostedPlaybackInfo(ch1.id, any()) }
@@ -298,6 +300,7 @@ class PlaybackViewModelLiveTvTest {
             assertEquals(1, vm.state.value.liveTv.currentIndex)
             assertNull(vm.state.value.liveTv.pendingIndex)
             assertFalse(vm.state.value.liveTv.isTuning)
+            assertFalse(vm.state.value.liveTv.tuneStarted)
         }
 
     @Test
@@ -327,7 +330,10 @@ class PlaybackViewModelLiveTvTest {
 
             // While ch2 is mid-request, isLiveTv stays true even though currentPlayback was cleared
             assertTrue(vm.state.value.liveTv.active)
+            // Countdown is over and the (gated) stream open is in flight
+            assertTrue(vm.state.value.liveTv.tuneStarted)
 
+            // A new zap restarts the countdown even though the previous tune is still opening
             // User zaps again to ch3 while ch2 is still opening
             vm.zapChannel(ZapDirection.DOWN_THE_LIST)
             runCurrent()

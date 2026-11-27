@@ -76,6 +76,7 @@ class LiveTvBannerAndCarouselTest {
         var dir by mutableStateOf(ZapDirection.DOWN_THE_LIST)
         var seq by mutableLongStateOf(1L)
         var tuning by mutableStateOf(true)
+        var started by mutableStateOf(false)
 
         composeRule.setContent {
             CompositionLocalProvider(LocalImageUrlService provides mockImageUrlService) {
@@ -85,6 +86,7 @@ class LiveTvBannerAndCarouselTest {
                         direction = dir,
                         zapSequence = seq,
                         isTuning = tuning,
+                        tuneStarted = started,
                         logoUrlOverride = null,
                     )
                 }
@@ -93,7 +95,16 @@ class LiveTvBannerAndCarouselTest {
 
         composeRule.onNodeWithText("101").assertIsDisplayed()
         composeRule.onNodeWithText("BBC One").assertIsDisplayed()
+        // Countdown phase: the ring shows when the channel will actually switch, no "Tuning…" yet
+        composeRule.onNodeWithTag(LiveTvBannerTags.COUNTDOWN).assertIsDisplayed()
+        composeRule.onNodeWithTag(LiveTvBannerTags.TUNING).assertDoesNotExist()
+
+        // Countdown elapsed: the stream is being opened
+        started = true
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag(LiveTvBannerTags.TUNING).assertIsDisplayed()
+        composeRule.onNodeWithTag(LiveTvBannerTags.COUNTDOWN).assertDoesNotExist()
+        started = false
 
         // Rolling animation mid-transition: DOWN_THE_LIST
         composeRule.mainClock.autoAdvance = false
@@ -108,6 +119,7 @@ class LiveTvBannerAndCarouselTest {
         composeRule.onNodeWithText("102").assertIsDisplayed()
         composeRule.onNodeWithText("BBC Two").assertIsDisplayed()
         composeRule.onNodeWithTag(LiveTvBannerTags.TUNING).assertDoesNotExist()
+        composeRule.onNodeWithTag(LiveTvBannerTags.COUNTDOWN).assertDoesNotExist()
     }
 
     @Test

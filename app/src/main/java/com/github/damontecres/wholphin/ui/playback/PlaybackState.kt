@@ -25,6 +25,8 @@ data class LiveTvPlaybackState(
     val currentIndex: Int = -1,
     val pendingIndex: Int? = null,
     val isTuning: Boolean = false,
+    /** False while the zap countdown is running, true once the debounce elapsed and the stream is being opened */
+    val tuneStarted: Boolean = false,
     val lastZap: ZapEvent? = null,
     val carouselVisible: Boolean = false,
     val channelsFetchedAtMs: Long = 0L,
