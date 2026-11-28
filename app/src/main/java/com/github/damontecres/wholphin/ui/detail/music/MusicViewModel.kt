@@ -4,11 +4,13 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.GetItemsFilter
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.deleteItem
+import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -42,6 +44,8 @@ abstract class MusicViewModel(
         item: BaseItem,
         startIndex: Int = 0,
         shuffled: Boolean = false,
+        filter: GetItemsFilter = GetItemsFilter(),
+        sortAndDirection: SortAndDirection? = null,
     ) {
         viewModelScope.launchIO {
             Timber.v("Playing %s %s", item.type, item.id)
@@ -61,7 +65,7 @@ abstract class MusicViewModel(
                 }
 
                 BaseItemKind.PLAYLIST -> {
-                    val pager = getPagerForPlaylist(api, item.id)
+                    val pager = getPagerForPlaylist(api, item.id, filter, sortAndDirection)
                     musicService.setQueue(pager, startIndex, shuffled)
                 }
 
@@ -118,6 +122,8 @@ fun ViewModel.addToQueue(
     musicService: MusicService,
     item: BaseItem,
     index: Int,
+    filter: GetItemsFilter = GetItemsFilter(),
+    sortAndDirection: SortAndDirection? = null,
 ) {
     viewModelScope.launchIO {
         Timber.v("addToQueue %s %s", item.type, item.id)
@@ -137,7 +143,7 @@ fun ViewModel.addToQueue(
             }
 
             BaseItemKind.PLAYLIST -> {
-                val pager = getPagerForPlaylist(api, item.id)
+                val pager = getPagerForPlaylist(api, item.id, filter, sortAndDirection)
                 musicService.addAllToQueue(pager, 0)
             }
 
