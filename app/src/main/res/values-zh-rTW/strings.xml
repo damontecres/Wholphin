@@ -260,7 +260,7 @@
     <string name="played">已觀看</string>
     <string name="aired_episode_order">播出順序</string>
     <string name="tv_season">季</string>
-    <string name="tv_seasons">季數</string>
+    <string name="tv_seasons">季別</string>
     <string name="skip_back_on_resume_preference">繼續播放時自動倒退</string>
     <string name="skip_commercials_behavior">跳過廣告方式</string>
     <string name="skip_intro_behavior">跳過片頭方式</string>
