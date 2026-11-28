@@ -65,7 +65,7 @@ private val BannerHeight = 88.dp
 private val LogoSize = 52.dp
 private val TuningSlotWidth = 92.dp
 private const val ROLL_DURATION_MS = 200
-private const val DEFAULT_COUNTDOWN_MS = 500L
+private const val DEFAULT_COUNTDOWN_MS = 1000L
 
 /**
  * Brief bottom banner shown when zapping Live TV channels.
@@ -296,8 +296,8 @@ private fun CountdownRing(
     }
     val color = MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
-    Canvas(modifier = modifier.size(26.dp)) {
-        val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+    Canvas(modifier = modifier.size(32.dp)) {
+        val stroke = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
         val inset = stroke.width / 2
         val arcSize = Size(size.width - stroke.width, size.height - stroke.width)
         drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = stroke)

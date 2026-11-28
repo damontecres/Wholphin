@@ -1665,7 +1665,7 @@ class PlaybackViewModel
         }
 
         companion object {
-            internal const val ZAP_DEBOUNCE_MS = 500L
+            internal const val ZAP_DEBOUNCE_MS = 1000L
             private const val LOGO_PREFETCH_RADIUS = 5
             internal const val CHANNEL_CACHE_TTL_MS = 60_000L
         }
