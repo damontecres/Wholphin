@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.ui.playback
 import android.content.Context
 import android.media.MediaCodecList
 import android.os.Build
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.annotation.VisibleForTesting
@@ -758,16 +759,18 @@ class PlaybackViewModel
                         source.findExternalSubtitle(subtitleIndex)?.let {
                             Timber.v("Using externally delivered subtitle tracks %s", subtitleIndex)
                             it.deliveryUrl?.let { deliveryUrl ->
+                                val subtitleUrl = api.createUrl(deliveryUrl)
                                 var flags = 0
                                 if (it.isForced) flags = flags.or(C.SELECTION_FLAG_FORCED)
                                 if (it.isDefault) flags = flags.or(C.SELECTION_FLAG_DEFAULT)
                                 MediaItem.SubtitleConfiguration
                                     .Builder(
-                                        api.createUrl(deliveryUrl).toUri(),
+                                        subtitleUrl.toUri(),
                                     ).setId("e:${it.index}")
-                                    // Server may convert the subtitle (e.g. mov_text -> vtt), so prefer the delivery URL extension
+                                    // Server may convert the subtitle (e.g. mov_text -> vtt) while codec stays mov_text,
+                                    // so prefer the delivery URL extension
                                     .setMimeType(
-                                        subtitleMimeTypes[deliveryUrl.substringBefore('?').substringAfterLast('.').lowercase()]
+                                        subtitleMimeTypes[MimeTypeMap.getFileExtensionFromUrl(subtitleUrl).lowercase()]
                                             ?: subtitleMimeTypes[it.codec],
                                     )
                                     .setLanguage(it.language)
@@ -857,8 +860,8 @@ class PlaybackViewModel
                             if (player is MpvPlayer && externalSubtitle != null) {
                                 // MpvPlayer may change tracks more than once to add external subtitles
                                 trackChangeListener?.let { player.addListener(it) }
-                            } else if (transcodeType != PlayMethod.DIRECT_PLAY) {
-                                // Already transcoding/direct streaming, retrying would give the same result and loop forever
+                            } else if (transcodeType == PlayMethod.TRANSCODE) {
+                                // Already transcoding, retrying would give the same result and loop forever
                                 Timber.w("Failed to select tracks during %s, not retrying", transcodeType)
                             } else {
                                 viewModelScope.launchIO {
@@ -869,7 +872,8 @@ class PlaybackViewModel
                                         subtitleIndex = subtitleIndex,
                                         positionMs = positionMs,
                                         enableDirectPlay = false,
-                                        enableDirectStream = true,
+                                        // Direct play falls back to direct stream or transcode, direct stream falls back to transcode
+                                        enableDirectStream = transcodeType == PlayMethod.DIRECT_PLAY,
                                     )
                                 }
                             }
