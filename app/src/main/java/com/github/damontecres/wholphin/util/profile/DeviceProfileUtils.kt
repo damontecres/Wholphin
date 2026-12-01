@@ -7,6 +7,7 @@ import android.util.Size
 import androidx.media3.common.MimeTypes
 import com.github.damontecres.wholphin.util.profile.KnownDefects.supportsHi10P52
 import org.jellyfin.sdk.model.api.CodecType
+import org.jellyfin.sdk.model.api.DeviceProfile
 import org.jellyfin.sdk.model.api.DlnaProfileType
 import org.jellyfin.sdk.model.api.EncodingContext
 import org.jellyfin.sdk.model.api.MediaStreamProtocol
@@ -628,3 +629,27 @@ fun DeviceProfileBuilder.subtitleProfile(
     if (hls) subtitleProfile(format, SubtitleDeliveryMethod.HLS)
     if (encode) subtitleProfile(format, SubtitleDeliveryMethod.ENCODE)
 }
+
+/**
+ * The profile to send when the server must re-encode the audio.
+ *
+ * Jellyfin has no encoder registered for E-AC3, so re-encoding an E-AC3 track of a video into E-AC3 falls back to
+ * stereo MP3.
+ */
+fun DeviceProfile.forReencodedAudio(): DeviceProfile =
+    copy(
+        transcodingProfiles =
+            transcodingProfiles.map {
+                if (it.type == DlnaProfileType.VIDEO) {
+                    it.copy(
+                        audioCodec =
+                            it.audioCodec
+                                .split(',')
+                                .minus(Codec.Audio.EAC3)
+                                .joinToString(","),
+                    )
+                } else {
+                    it
+                }
+            },
+    )
