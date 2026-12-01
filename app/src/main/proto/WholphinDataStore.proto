@@ -159,11 +159,19 @@ message SubtitlePreferences{
   bool use_separate_hdr = 14;
 }
 
+enum LiveTvDpadZapMode {
+  LIVE_TV_ZAP_UP_DOWN = 0;
+  LIVE_TV_ZAP_DISABLED = 1;
+}
+
 message LiveTvPreferences {
   bool show_header = 1;
   bool favorite_channels_at_beginning = 2;
   bool sort_by_recently_watched = 3;
   bool color_code_programs = 4;
+  LiveTvDpadZapMode dpad_zap_mode = 5;
+  // Delay before tuning after the last zap; 0 means use the default
+  int32 zap_delay_ms = 6;
 }
 
 enum BackdropStyle{

@@ -90,6 +90,7 @@ fun PlaybackOverlay(
     analyticsState: AnalyticsState,
     queue: List<PlaylistItem>,
     modifier: Modifier = Modifier,
+    isLiveTv: Boolean = false,
     trickplayInfo: TrickplayInfoDto? = null,
     trickplayUrlFor: (Int) -> String? = { null },
     onClickPlaylist: (BaseItem) -> Unit = {},
@@ -206,6 +207,7 @@ fun PlaybackOverlay(
                         },
                         currentSegment = currentSegment,
                         onChangeState = onChangeState,
+                        isLiveTv = isLiveTv,
                         modifier =
                             Modifier
                                 .padding(bottom = 8.dp)
