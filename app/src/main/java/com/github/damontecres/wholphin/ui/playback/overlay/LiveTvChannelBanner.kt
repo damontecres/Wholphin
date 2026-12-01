@@ -61,7 +61,7 @@ import java.time.Duration
 import java.time.LocalDateTime
 
 private val BannerWidth = 560.dp
-private val BannerHeight = 88.dp
+private val BannerHeight = 108.dp
 private val LogoSize = 52.dp
 private val TuningSlotWidth = 92.dp
 private const val ROLL_DURATION_MS = 200
@@ -83,6 +83,7 @@ fun LiveTvChannelBanner(
     logoUrlOverride: String? = null,
     tuneStarted: Boolean = false,
     countdownMs: Long = DEFAULT_COUNTDOWN_MS,
+    nextProgram: BaseItemDto? = null,
 ) {
     val logoUrl =
         logoUrlOverride ?: LocalImageUrlService.current.rememberImageUrl(channel, ImageType.PRIMARY)
@@ -100,7 +101,7 @@ fun LiveTvChannelBanner(
                 .testTag(LiveTvBannerTags.CONTAINER),
     ) {
         AnimatedContent(
-            targetState = BannerContentState(zapSequence, channel, direction),
+            targetState = BannerContentState(zapSequence, channel, direction, nextProgram),
             contentKey = { it.sequence },
             label = "LiveTvChannelBannerRoll",
             transitionSpec = {
@@ -125,6 +126,7 @@ fun LiveTvChannelBanner(
                 tuneStarted = tuneStarted,
                 zapSequence = zapSequence,
                 countdownMs = countdownMs,
+                nextProgram = target.nextProgram,
             )
         }
     }
@@ -134,6 +136,7 @@ private data class BannerContentState(
     val sequence: Long,
     val channel: BaseItem,
     val direction: ZapDirection,
+    val nextProgram: BaseItemDto?,
 )
 
 @Composable
@@ -145,6 +148,7 @@ private fun LiveTvChannelBannerContent(
     tuneStarted: Boolean,
     zapSequence: Long,
     countdownMs: Long,
+    nextProgram: BaseItemDto?,
 ) {
     val context = LocalContext.current
     val program = channel.data.currentProgram
@@ -221,6 +225,17 @@ private fun LiveTvChannelBannerContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             val progress = remember(program?.id) { program?.let { calculateProgramProgress(it) } }
+            nextProgram?.name?.takeIf { it.isNotBlank() }?.let { nextName ->
+                val nextStart = remember(nextProgram.id) { formatProgramStart(context, nextProgram) }
+                Text(
+                    text = listOfNotNull(stringResource(R.string.live_tv_next), nextStart, nextName).joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(LiveTvBannerTags.NEXT_PROGRAM),
+                )
+            }
             Box(
                 modifier =
                     Modifier
@@ -320,6 +335,18 @@ internal fun formatProgramTimeRange(
     )
 }
 
+internal fun formatProgramStart(
+    context: android.content.Context,
+    program: BaseItemDto,
+): String? {
+    val start = program.startDate ?: return null
+    return DateUtils.formatDateTime(
+        context,
+        start.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+        DateUtils.FORMAT_SHOW_TIME,
+    )
+}
+
 internal fun calculateProgramProgress(program: BaseItemDto): Float? {
     val start = program.startDate ?: return null
     val end = program.endDate ?: return null
@@ -333,5 +360,6 @@ object LiveTvBannerTags {
     const val CONTAINER = "livetv_banner_container"
     const val CONTENT = "livetv_banner_content"
     const val TUNING = "livetv_banner_tuning"
+    const val NEXT_PROGRAM = "livetv_banner_next_program"
     const val COUNTDOWN = "livetv_banner_countdown"
 }

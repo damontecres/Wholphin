@@ -76,6 +76,7 @@ import com.github.damontecres.wholphin.preferences.DpadSeekMode
 import com.github.damontecres.wholphin.preferences.LiveTvDpadZapMode
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.UserPreferences
+import com.github.damontecres.wholphin.preferences.effectiveZapDelayMs
 import com.github.damontecres.wholphin.preferences.skipBackOnResume
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.AspectRatios
@@ -496,6 +497,7 @@ fun PlaybackPageContent(
             LiveTvZapOverlay(
                 viewModel = viewModel,
                 controlsVisible = controllerViewState.controlsVisible,
+                zapDelayMs = liveTvPrefs.effectiveZapDelayMs(),
             )
 
             PlaybackOverlay(
@@ -737,6 +739,7 @@ fun PlaybackPageContent(
             onSelectChannel = viewModel::tuneChannelFromCarousel,
             onDismiss = viewModel::closeChannelCarousel,
             onUserInteraction = viewModel::reportInteraction,
+            nextPrograms = state.liveTv.nextPrograms,
         )
     }
 
@@ -839,21 +842,30 @@ fun PlaybackPageContent(
 private fun BoxScope.LiveTvZapOverlay(
     viewModel: PlaybackViewModel,
     controlsVisible: Boolean,
+    zapDelayMs: Long,
 ) {
     val liveTv by remember(viewModel) {
         viewModel.state.map { it.liveTv }.distinctUntilChanged()
     }.collectAsState(viewModel.state.value.liveTv)
 
     var showBanner by remember { mutableStateOf(false) }
-    LaunchedEffect(liveTv.lastZap?.sequence, liveTv.isTuning, controlsVisible, liveTv.carouselVisible) {
-        if (!liveTv.active || liveTv.lastZap == null || controlsVisible || liveTv.carouselVisible) {
+    LaunchedEffect(
+        liveTv.lastZap?.sequence,
+        liveTv.isTuning,
+        liveTv.tuneStarted,
+        controlsVisible,
+        liveTv.carouselVisible,
+    ) {
+        if (!liveTv.active ||
+            liveTv.lastZap == null ||
+            liveTv.tuneStarted ||
+            !liveTv.isTuning ||
+            controlsVisible ||
+            liveTv.carouselVisible
+        ) {
             showBanner = false
         } else {
             showBanner = true
-            if (!liveTv.isTuning) {
-                delay(3.seconds)
-                showBanner = false
-            }
         }
     }
 
@@ -875,7 +887,8 @@ private fun BoxScope.LiveTvZapOverlay(
                 zapSequence = zap.sequence,
                 isTuning = liveTv.isTuning,
                 tuneStarted = liveTv.tuneStarted,
-                countdownMs = PlaybackViewModel.ZAP_DEBOUNCE_MS,
+                countdownMs = zapDelayMs,
+                nextProgram = channel.let { liveTv.nextPrograms[it.id] },
             )
         }
     }

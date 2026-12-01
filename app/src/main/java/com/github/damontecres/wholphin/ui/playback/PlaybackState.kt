@@ -11,7 +11,9 @@ import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.ui.formatBitrate
 import com.github.damontecres.wholphin.util.LoadingState
 import io.github.peerless2012.ass.media.AssHandler
+import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.MediaSegmentDto
+import java.util.UUID
 
 data class ZapEvent(
     val index: Int,
@@ -30,6 +32,8 @@ data class LiveTvPlaybackState(
     val lastZap: ZapEvent? = null,
     val carouselVisible: Boolean = false,
     val channelsFetchedAtMs: Long = 0L,
+    /** The programme after the current one, by channel ID. Filled in after the channels so it never delays them */
+    val nextPrograms: Map<UUID, BaseItemDto> = emptyMap(),
 ) {
     val activeIndex: Int get() = pendingIndex ?: currentIndex
     val activeChannel: BaseItem? get() = channels.getOrNull(activeIndex)

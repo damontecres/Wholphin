@@ -58,6 +58,8 @@ import kotlinx.coroutines.delay
 import org.jellyfin.sdk.model.api.ImageType
 import timber.log.Timber
 import kotlin.time.Duration.Companion.seconds
+import org.jellyfin.sdk.model.api.BaseItemDto
+import java.util.UUID
 
 /**
  * Bottom channel carousel opened via D-pad Left/Right during Live TV playback.
@@ -76,6 +78,7 @@ fun LiveTvChannelCarousel(
         LocalImageUrlService.current.rememberImageUrl(it, ImageType.PRIMARY)
     },
     idleTimeoutMs: Long = DEFAULT_CAROUSEL_IDLE_TIMEOUT_MS,
+    nextPrograms: Map<UUID, BaseItemDto> = emptyMap(),
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -101,6 +104,7 @@ fun LiveTvChannelCarousel(
                 onIdleTimeout = onDismiss,
                 logoUrlProvider = logoUrlProvider,
                 idleTimeoutMs = idleTimeoutMs,
+                nextPrograms = nextPrograms,
                 modifier = modifier,
             )
         }
@@ -119,6 +123,7 @@ internal fun LiveTvChannelCarouselContent(
         LocalImageUrlService.current.rememberImageUrl(it, ImageType.PRIMARY)
     },
     idleTimeoutMs: Long = DEFAULT_CAROUSEL_IDLE_TIMEOUT_MS,
+    nextPrograms: Map<UUID, BaseItemDto> = emptyMap(),
 ) {
     val initialIndex = currentIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
@@ -169,6 +174,7 @@ internal fun LiveTvChannelCarouselContent(
                     channel = channel,
                     logoUrl = logoUrl,
                     isCurrent = isCurrent,
+                    nextProgram = nextPrograms[channel.id],
                     onClick = {
                         onUserInteraction.invoke()
                         onSelectChannel.invoke(channel)
@@ -198,6 +204,7 @@ private fun ChannelCarouselCard(
     channel: BaseItem,
     logoUrl: String?,
     isCurrent: Boolean,
+    nextProgram: BaseItemDto?,
     onClick: () -> Unit,
     onFocused: () -> Unit,
     modifier: Modifier = Modifier,
@@ -303,6 +310,15 @@ private fun ChannelCarouselCard(
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            nextProgram?.name?.takeIf { it.isNotBlank() }?.let { nextName ->
+                Text(
+                    text = "${stringResource(R.string.live_tv_next)}: $nextName",
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Box(
                 modifier =
                     Modifier

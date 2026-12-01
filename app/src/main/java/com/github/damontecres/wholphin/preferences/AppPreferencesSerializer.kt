@@ -136,6 +136,8 @@ class AppPreferencesSerializer
                                                 AppPreference.LiveTvColorCodePrograms.defaultValue
                                             dpadZapMode =
                                                 AppPreference.LiveTvDpadZap.defaultValue
+                                            zapDelayMs =
+                                                AppPreference.LiveTvZapDelay.defaultValue
                                         }.build()
 
                                 screensaverPreference =

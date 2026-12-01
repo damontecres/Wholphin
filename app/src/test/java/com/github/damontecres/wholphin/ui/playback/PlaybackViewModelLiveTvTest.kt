@@ -77,6 +77,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [30])
 class PlaybackViewModelLiveTvTest {
+    private val ZAP_DELAY = 1000L
+
     private val testDispatcher = StandardTestDispatcher()
 
     private val mockContext = mockk<Context>(relaxed = true)
@@ -292,7 +294,7 @@ class PlaybackViewModelLiveTvTest {
             runCurrent()
             assertEquals(1, vm.state.value.liveTv.pendingIndex)
 
-            advanceTimeBy(PlaybackViewModel.ZAP_DEBOUNCE_MS + 50)
+            advanceTimeBy(ZAP_DELAY + 50)
             runCurrent()
 
             coVerify(exactly = 1) { mockMediaInfoApi.getPostedPlaybackInfo(ch2.id, any()) }
@@ -325,7 +327,7 @@ class PlaybackViewModelLiveTvTest {
             val vm = createAndInit(ch1.id)
             vm.zapChannel(ZapDirection.DOWN_THE_LIST) // ch2
             runCurrent()
-            advanceTimeBy(PlaybackViewModel.ZAP_DEBOUNCE_MS + 10)
+            advanceTimeBy(ZAP_DELAY + 10)
             runCurrent()
 
             // While ch2 is mid-request, isLiveTv stays true even though currentPlayback was cleared
@@ -337,18 +339,26 @@ class PlaybackViewModelLiveTvTest {
             // User zaps again to ch3 while ch2 is still opening
             vm.zapChannel(ZapDirection.DOWN_THE_LIST)
             runCurrent()
-            advanceTimeBy(PlaybackViewModel.ZAP_DEBOUNCE_MS + 10)
+            advanceTimeBy(ZAP_DELAY + 10)
             runCurrent()
 
-            // Complete ch2; while ch3 is still pending, banner must NOT snap back to ch2 or clear isTuning
+            // Complete ch2; while ch3 is still pending, ch2 must NOT call prepare/play and must close its stream
             ch2Gate.complete(Unit)
             runCurrent()
-            assertEquals(1, vm.state.value.liveTv.currentIndex)
+            assertEquals(0, vm.state.value.liveTv.currentIndex)
             assertEquals(2, vm.state.value.liveTv.pendingIndex)
             assertTrue(vm.state.value.liveTv.isTuning)
+            coVerify(atLeast = 1) {
+                mockSessionApi.reportPlaybackStopped(
+                    match<PlaybackStopInfo> { it.itemId == ch2.id && it.liveStreamId == "live-${ch2.id}" },
+                )
+            }
+            // Only initial ch1 triggered player.prepare() so far (ch2 was superseded)
+            io.mockk.verify(exactly = 1) { mockPlayer.prepare() }
 
-            advanceTimeBy(PlaybackViewModel.ZAP_DEBOUNCE_MS + 50)
+            advanceTimeBy(ZAP_DELAY + 50)
             runCurrent()
+            io.mockk.verify(exactly = 2) { mockPlayer.prepare() }
 
             coVerify(exactly = 1) { mockMediaInfoApi.getPostedPlaybackInfo(ch2.id, any()) }
             coVerify(exactly = 1) { mockMediaInfoApi.getPostedPlaybackInfo(ch3.id, any()) }
@@ -376,6 +386,32 @@ class PlaybackViewModelLiveTvTest {
         }
 
     @Test
+    fun `configured zap delay is honored`() =
+        runTest(testDispatcher) {
+            coEvery { mockUserPreferencesService.getCurrent() } returns
+                UserPreferences(
+                    AppPreferences.getDefaultInstance().updateLiveTvPreferences {
+                        favoriteChannelsAtBeginning = true
+                        sortByRecentlyWatched = true
+                        zapDelayMs = 2000
+                    },
+                    null,
+                )
+            coEvery { mockLibraryApi.getItem(ch1.id) } returns successResponse(ch1)
+            val vm = createAndInit(ch1.id)
+
+            vm.zapChannel(ZapDirection.DOWN_THE_LIST)
+            runCurrent()
+            advanceTimeBy(1500)
+            runCurrent()
+            coVerify(exactly = 0) { mockMediaInfoApi.getPostedPlaybackInfo(ch2.id, any()) }
+
+            advanceTimeBy(600)
+            runCurrent()
+            coVerify(exactly = 1) { mockMediaInfoApi.getPostedPlaybackInfo(ch2.id, any()) }
+        }
+
+    @Test
     fun `tune failure keeps previous channel and clears tuning`() =
         runTest(testDispatcher) {
             coEvery { mockLibraryApi.getItem(ch1.id) } returns successResponse(ch1)
@@ -384,7 +420,7 @@ class PlaybackViewModelLiveTvTest {
 
             vm.zapChannel(ZapDirection.DOWN_THE_LIST)
             runCurrent()
-            advanceTimeBy(PlaybackViewModel.ZAP_DEBOUNCE_MS + 50)
+            advanceTimeBy(ZAP_DELAY + 50)
             runCurrent()
 
             assertEquals(0, vm.state.value.liveTv.currentIndex)

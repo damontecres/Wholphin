@@ -1128,6 +1128,26 @@ sealed interface AppPreference<Pref, T> {
                 },
             )
 
+        val LiveTvZapDelay =
+            AppChoicePreference<AppPreferences, Int>(
+                title = R.string.live_tv_zap_delay,
+                defaultValue = LIVE_TV_ZAP_DELAY_OPTIONS_MS[1],
+                getter = {
+                    it.interfacePreferences.liveTvPreferences.zapDelayMs
+                        .takeIf { ms -> ms > 0 } ?: LIVE_TV_ZAP_DELAY_OPTIONS_MS[1]
+                },
+                setter = { prefs, value ->
+                    prefs.updateLiveTvPreferences { zapDelayMs = value }
+                },
+                displayValues = R.array.live_tv_zap_delay_options,
+                indexToValue = { LIVE_TV_ZAP_DELAY_OPTIONS_MS.getOrElse(it) { LIVE_TV_ZAP_DELAY_OPTIONS_MS[1] } },
+                valueToIndex = {
+                    LIVE_TV_ZAP_DELAY_OPTIONS_MS
+                        .indexOfFirst { ms -> ms >= it }
+                        .takeIf { i -> i >= 0 } ?: LIVE_TV_ZAP_DELAY_OPTIONS_MS.lastIndex
+                },
+            )
+
         val SeerrIntegration =
             AppClickablePreference<AppPreferences>(
                 title = R.string.seerr_integration,
@@ -1433,6 +1453,7 @@ val liveTvPreferences =
         AppPreference.LiveTvChannelSortByWatched,
         AppPreference.LiveTvColorCodePrograms,
         AppPreference.LiveTvDpadZap,
+        AppPreference.LiveTvZapDelay,
     )
 
 val screensaverPreferences =

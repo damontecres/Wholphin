@@ -8,7 +8,9 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.SortOrder
 import org.jellyfin.sdk.model.api.TimerInfoDto
+import org.jellyfin.sdk.model.api.GetProgramsDto
 import org.jellyfin.sdk.model.api.request.GetLiveTvChannelsRequest
+import java.time.LocalDateTime
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -52,6 +54,32 @@ class LiveTvService
                         addCurrentProgram = addCurrentProgram,
                     ),
                 ).content.items
+
+        /**
+         * Fetch the programme following the current one for each channel using a single request
+         */
+        suspend fun getNextPrograms(
+            userId: UUID?,
+            channelIds: List<UUID>,
+            now: LocalDateTime = LocalDateTime.now(),
+        ): Map<UUID, BaseItemDto> {
+            if (channelIds.isEmpty()) return emptyMap()
+            val programs =
+                api.liveTvApi
+                    .getPrograms(
+                        GetProgramsDto(
+                            userId = userId,
+                            channelIds = channelIds,
+                            minEndDate = now.plusMinutes(1),
+                            maxStartDate = now.plusHours(NEXT_PROGRAM_WINDOW_HOURS),
+                            sortBy = listOf(ItemSortBy.START_DATE),
+                            limit = channelIds.size * 2,
+                            enableImages = false,
+                            enableUserData = false,
+                        ),
+                    ).content.items
+            return pickNextPrograms(programs, now)
+        }
 
         /**
          * Fetch a tv program by ID
@@ -127,3 +155,15 @@ class LiveTvService
             }
         }
     }
+
+private const val NEXT_PROGRAM_WINDOW_HOURS = 6L
+
+/** For each channel, the earliest programme that starts after [now] */
+internal fun pickNextPrograms(
+    programs: List<BaseItemDto>,
+    now: LocalDateTime,
+): Map<UUID, BaseItemDto> =
+    programs
+        .filter { it.channelId != null && it.startDate?.isAfter(now) == true }
+        .groupBy { it.channelId!! }
+        .mapValues { (_, list) -> list.minBy { it.startDate!! } }

@@ -31,6 +31,7 @@ import coil3.size.Size
 import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.Chapter
 import com.github.damontecres.wholphin.data.model.Playlist
@@ -43,6 +44,7 @@ import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
 import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
 import com.github.damontecres.wholphin.preferences.UserPreferences
+import com.github.damontecres.wholphin.preferences.effectiveZapDelayMs
 import com.github.damontecres.wholphin.preferences.enabled
 import com.github.damontecres.wholphin.services.DatePlayedService
 import com.github.damontecres.wholphin.services.DeviceProfileService
@@ -120,6 +122,7 @@ import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
+import org.jellyfin.sdk.model.api.PlaybackStopInfo
 import org.jellyfin.sdk.model.api.PlaystateCommand
 import org.jellyfin.sdk.model.api.PlaystateMessage
 import org.jellyfin.sdk.model.api.PlaystateRequest
@@ -189,6 +192,7 @@ class PlaybackViewModel
                 onBufferOverflow = BufferOverflow.DROP_OLDEST,
             )
         private var zapSequence = 0L
+        private var zapJob: Job? = null
 
         val controllerViewState =
             ControllerViewState(
@@ -356,13 +360,17 @@ class PlaybackViewModel
                             ),
                     )
                 }
-                viewModelScope.launchIO {
-                    zapChannelTargets
-                        .debounce(ZAP_DEBOUNCE_MS)
-                        .collect { targetIndex ->
-                            tuneChannelByIndex(targetIndex)
-                        }
-                }
+                zapJob?.cancel()
+                zapJob =
+                    viewModelScope.launchIO {
+                        zapChannelTargets
+                            .debounce {
+                                preferences.appPreferences.interfacePreferences.liveTvPreferences
+                                    .effectiveZapDelayMs()
+                            }.collect { targetIndex ->
+                                tuneChannelByIndex(targetIndex)
+                            }
+                    }
                 viewModelScope.launchIO {
                     loadLiveTvChannels(initialChannelId = queriedItem.id)
                 }
@@ -642,18 +650,28 @@ class PlaybackViewModel
                         trickPlayInfo = trickPlayInfo,
                     )
                 }
-                withContext(WholphinDispatchers.Main) {
-                    changeStreams(
-                        item = item,
-                        audioIndex = audioIndex,
-                        subtitleIndex = subtitleIndex,
-                        positionMs = if (positionMs > 0) positionMs else C.TIME_UNSET,
-                        sourceId = mediaSource?.id,
-                        enableDirectPlay = !forceTranscoding,
-                        enableDirectStream = !forceTranscoding,
-                    )
-                    player.prepare()
-                    player.play()
+                val superseded =
+                    withContext(WholphinDispatchers.Main) {
+                        changeStreams(
+                            item = item,
+                            audioIndex = audioIndex,
+                            subtitleIndex = subtitleIndex,
+                            positionMs = if (positionMs > 0) positionMs else C.TIME_UNSET,
+                            sourceId = mediaSource?.id,
+                            enableDirectPlay = !forceTranscoding,
+                            enableDirectStream = !forceTranscoding,
+                        )
+                        if (isLiveTv && isChannelSuperseded(item.id)) {
+                            Timber.d("Live TV playback for %s superseded before prepare", item.id)
+                            true
+                        } else {
+                            player.prepare()
+                            player.play()
+                            false
+                        }
+                    }
+                if (superseded) {
+                    return@withContext true
                 }
                 if (isLiveTv) {
                     _state.update { currentState ->
@@ -773,6 +791,23 @@ class PlaybackViewModel
                 }
                 val source = response.mediaSources.firstOrNull()
                 source?.let { source ->
+                    if (item.type.isLiveTvChannel && isChannelSuperseded(itemId)) {
+                        if (source.liveStreamId != null || response.playSessionId != null) {
+                            Timber.d("Live TV tune for %s superseded; closing stream %s", itemId, source.liveStreamId)
+                            runCatching {
+                                api.sessionApi.reportPlaybackStopped(
+                                    PlaybackStopInfo(
+                                        itemId = itemId,
+                                        positionTicks = null,
+                                        failed = false,
+                                        playSessionId = response.playSessionId,
+                                        liveStreamId = source.liveStreamId,
+                                    ),
+                                )
+                            }
+                        }
+                        return@withContext
+                    }
                     val mediaUrl =
                         if (source.supportsDirectPlay) {
                             if (source.isRemote && source.path.isNotNullOrBlank()) {
@@ -1501,11 +1536,28 @@ class PlaybackViewModel
                                 ),
                         )
                     }
+                    loadNextPrograms(channels)
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
                     Timber.w(ex, "Failed to load Live TV channels for playback")
                 }
+            }
+        }
+
+        private suspend fun loadNextPrograms(channels: List<BaseItem>) {
+            try {
+                val next =
+                    liveTvService.getNextPrograms(
+                        userId = serverRepository.currentUser?.id,
+                        channelIds = channels.map { it.id },
+                    )
+                _state.update { it.copy(liveTv = it.liveTv.copy(nextPrograms = next)) }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                // Optional extra info, so the banner simply omits it
+                Timber.w(ex, "Failed to load next programs for Live TV")
             }
         }
 
@@ -1550,6 +1602,7 @@ class PlaybackViewModel
                 val list = LiveTvChannelList(channels, centerIndex)
                 (-LOGO_PREFETCH_RADIUS..LOGO_PREFETCH_RADIUS).forEach { delta ->
                     channels.getOrNull(list.stepBy(centerIndex, delta))?.let { channel ->
+                        if (prefetchedLogoIds.size >= MAX_PREFETCHED_LOGO_IDS) prefetchedLogoIds.clear()
                         if (prefetchedLogoIds.add(channel.id)) {
                             imageUrlService.getItemImageUrl(channel, ImageType.PRIMARY)?.takeIf { it.isNotBlank() }?.let { url ->
                                 context.imageLoader.enqueue(
@@ -1641,9 +1694,17 @@ class PlaybackViewModel
                 } catch (ex: Exception) {
                     Timber.e(ex, "Error tuning channel %s", channel.id)
                     clearPendingTuneIfMatching(index)
-                    showToast(context, "Error tuning channel: ${ex.localizedMessage}", Toast.LENGTH_SHORT)
+                    showToast(context, context.getString(R.string.live_tv_tune_error, ex.localizedMessage.orEmpty()), Toast.LENGTH_SHORT)
                 }
             }
+        }
+
+        private fun isChannelSuperseded(itemId: UUID): Boolean {
+            val liveTv = state.value.liveTv
+            if (!liveTv.active) return false
+            val pending = liveTv.pendingIndex ?: return false
+            val pendingId = liveTv.channels.getOrNull(pending)?.id ?: return false
+            return pendingId != itemId
         }
 
         private fun clearPendingTuneIfMatching(index: Int) {
@@ -1665,8 +1726,8 @@ class PlaybackViewModel
         }
 
         companion object {
-            internal const val ZAP_DEBOUNCE_MS = 1000L
-            private const val LOGO_PREFETCH_RADIUS = 5
+            private const val LOGO_PREFETCH_RADIUS = 2
+            private const val MAX_PREFETCHED_LOGO_IDS = 64
             internal const val CHANNEL_CACHE_TTL_MS = 60_000L
         }
 
