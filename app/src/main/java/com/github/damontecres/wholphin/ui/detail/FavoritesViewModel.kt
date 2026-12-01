@@ -35,6 +35,7 @@ import com.github.damontecres.wholphin.ui.components.ViewOptions
 import com.github.damontecres.wholphin.ui.components.baseItemKinds
 import com.github.damontecres.wholphin.ui.components.defaultViewOptions
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
+import com.github.damontecres.wholphin.ui.data.letterPosition
 import com.github.damontecres.wholphin.ui.equalsNotNull
 import com.github.damontecres.wholphin.ui.formatTypeName
 import com.github.damontecres.wholphin.ui.launchDefault
@@ -43,6 +44,7 @@ import com.github.damontecres.wholphin.ui.main.settings.Library
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
 import com.github.damontecres.wholphin.ui.showToast
+import com.github.damontecres.wholphin.ui.util.goToRandom
 import com.github.damontecres.wholphin.util.ApiRequestPager
 import com.github.damontecres.wholphin.util.BlockingList
 import com.github.damontecres.wholphin.util.DataLoadingState
@@ -658,36 +660,48 @@ class FavoritesViewModel
 
             override suspend fun positionOfLetter(letter: Char): Int? =
                 collectionStateFor(type)?.let { collectionState ->
-                    when (type) {
-                        BaseItemKind.MUSIC_ARTIST -> {
-                            val request =
-                                createGetArtistsRequest(
-                                    collectionState.filter,
-                                    collectionState.sortAndDirection,
-                                ).copy(
-                                    enableUserData = false,
-                                    limit = 0,
-                                    enableTotalRecordCount = true,
-                                )
-                            GetArtistsHandler.execute(api, request).content.totalRecordCount
-                        }
+                    val before =
+                        when (type) {
+                            BaseItemKind.MUSIC_ARTIST -> {
+                                val request =
+                                    createGetArtistsRequest(
+                                        collectionState.filter,
+                                        collectionState.sortAndDirection,
+                                    ).copy(
+                                        enableImageTypes = null,
+                                        fields = null,
+                                        nameLessThan = letter.toString(),
+                                        enableUserData = false,
+                                        limit = 0,
+                                        enableTotalRecordCount = true,
+                                    )
+                                GetArtistsHandler.countMatching(api, request)
+                            }
 
-                        BaseItemKind.PERSON -> {
-                            null
-                        }
+                            BaseItemKind.PERSON -> {
+                                null
+                            }
 
-                        else -> {
-                            val request =
-                                createGetItemsRequest(
-                                    type,
-                                    collectionState.filter,
-                                    collectionState.sortAndDirection,
-                                ).copy(
-                                    enableUserData = false,
-                                    limit = 0,
-                                    enableTotalRecordCount = true,
-                                )
-                            GetItemsRequestHandler.execute(api, request).content.totalRecordCount
+                            else -> {
+                                val request =
+                                    createGetItemsRequest(
+                                        type,
+                                        collectionState.filter,
+                                        collectionState.sortAndDirection,
+                                    ).copy(
+                                        enableImageTypes = null,
+                                        fields = null,
+                                        nameLessThan = letter.toString(),
+                                        enableUserData = false,
+                                        limit = 0,
+                                        enableTotalRecordCount = true,
+                                    )
+                                GetItemsRequestHandler.countMatching(api, request)
+                            }
+                        }
+                    before?.let { count ->
+                        collectionState.items.successValue?.let { items ->
+                            collectionState.sortAndDirection.letterPosition(count, items.size)
                         }
                     }
                 }
@@ -700,11 +714,25 @@ class FavoritesViewModel
                 viewModelScope.launchIO {
                     try {
                         collectionStateFor(type)?.let { collectionState ->
-                            val random =
-                                (collectionState.items.successValue as? BlockingList<BaseItem?>)?.randomBlocking()
-                            Timber.d("Got random item: %s", random?.id)
-                            random?.destination()?.let {
-                                navigateTo(random.destination())
+                            val list =
+                                collectionState.items.successValue as? BlockingList<BaseItem?>
+                            if (list != null) {
+                                goToRandom(
+                                    navigateTo = ::navigateTo,
+                                    parentId = libraryDisplayItemId(type),
+                                    filter =
+                                        collectionState.filter.copy(
+                                            includeItemTypes = listOf(type),
+                                        ),
+                                    sortAndDirection = collectionState.sortAndDirection,
+                                    recursive = true,
+                                    list = list,
+                                )
+                            } else {
+                                Timber.w(
+                                    "state.value.items is not successful: %s",
+                                    collectionState.items,
+                                )
                             }
                         }
                     } catch (ex: CancellationException) {
@@ -756,6 +784,7 @@ val favoriteOptions =
     listOf(
         BaseItemKind.MOVIE,
         BaseItemKind.SERIES,
+        BaseItemKind.SEASON,
         BaseItemKind.EPISODE,
         BaseItemKind.BOX_SET,
         BaseItemKind.PERSON,

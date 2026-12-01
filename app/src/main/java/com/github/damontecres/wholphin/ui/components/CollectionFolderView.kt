@@ -54,20 +54,26 @@ import com.github.damontecres.wholphin.services.ThemeSongPlayer
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
 import com.github.damontecres.wholphin.ui.SlimItemFields
+import com.github.damontecres.wholphin.ui.cards.GridCard
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
+import com.github.damontecres.wholphin.ui.data.letterPosition
+import com.github.damontecres.wholphin.ui.detail.GridItemDetails
 import com.github.damontecres.wholphin.ui.detail.music.addToQueue
 import com.github.damontecres.wholphin.ui.equalsNotNull
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.nav.Destination
+import com.github.damontecres.wholphin.ui.playback.scale
 import com.github.damontecres.wholphin.ui.rememberInt
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.ui.toServerString
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.ui.util.goToRandom
 import com.github.damontecres.wholphin.util.ApiRequestPager
 import com.github.damontecres.wholphin.util.BlockingList
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
+import com.github.damontecres.wholphin.util.GetAlbumArtistsHandler
 import com.github.damontecres.wholphin.util.GetArtistsHandler
 import com.github.damontecres.wholphin.util.GetItemsRequestHandler
 import com.github.damontecres.wholphin.util.GetPersonsHandler
@@ -89,12 +95,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
-import org.jellyfin.sdk.api.client.extensions.userLibraryApi
+import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.SortOrder
+import org.jellyfin.sdk.model.api.request.GetAlbumArtistsRequest
 import org.jellyfin.sdk.model.api.request.GetArtistsRequest
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import org.jellyfin.sdk.model.api.request.GetPersonsRequest
@@ -146,6 +153,9 @@ class CollectionFolderViewModel
         private val _state = MutableStateFlow(CollectionFolderState(viewOptions = defaultViewOptions))
         val state: StateFlow<CollectionFolderState> = _state
 
+        private val artistSource: ArtistSource
+            get() = state.value.viewOptions.artistSource
+
         var position: Int
             get() = savedStateHandle.get<Int>("position") ?: 0
             set(value) {
@@ -157,7 +167,7 @@ class CollectionFolderViewModel
                 try {
                     val item =
                         itemId.toUUIDOrNull()?.let {
-                            api.userLibraryApi
+                            api.libraryApi
                                 .getItem(it)
                                 .content
                                 .let(::BaseItem)
@@ -168,15 +178,25 @@ class CollectionFolderViewModel
                             val id = collectionFilter.libraryDisplayInfoIdOverride ?: itemId
                             libraryDisplayInfoDao.getItem(user, id)
                         }
+                    val ancestorDisplayInfo =
+                        if (libraryDisplayInfo?.viewOptions == null && item != null) {
+                            getAncestorDisplayInfo(item)
+                        } else {
+                            null
+                        }
                     _state.update {
                         it.copy(
-                            viewOptions = libraryDisplayInfo?.viewOptions ?: defaultViewOptions,
+                            viewOptions =
+                                libraryDisplayInfo?.viewOptions
+                                    ?: ancestorDisplayInfo?.viewOptions
+                                    ?: defaultViewOptions,
                         )
                     }
 
                     val sortAndDirection =
                         if (collectionFilter.useSavedLibraryDisplayInfo) {
                             libraryDisplayInfo?.sortAndDirection
+                                ?: ancestorDisplayInfo?.sortAndDirection
                         } else {
                             null
                         } ?: initialSortAndDirection ?: SortAndDirection.DEFAULT
@@ -232,6 +252,30 @@ class CollectionFolderViewModel
             }
         }
 
+        /**
+         * For a sub-folder, returns the saved display info of the closest ancestor that has one
+         */
+        private suspend fun getAncestorDisplayInfo(item: BaseItem): LibraryDisplayInfo? {
+            if (item.type != BaseItemKind.FOLDER || collectionFilter.libraryDisplayInfoIdOverride != null) {
+                return null
+            }
+            val user = serverRepository.currentUser ?: return null
+            return try {
+                api.libraryApi
+                    .getAncestors(item.id, user.id)
+                    .content
+                    .firstNotNullOfOrNull { ancestor ->
+                        libraryDisplayInfoDao.getItem(
+                            user,
+                            ancestor.id,
+                        )
+                    }
+            } catch (ex: Exception) {
+                Timber.w(ex, "Error getting ancestors for %s", item.id)
+                null
+            }
+        }
+
         private fun saveLibraryDisplayInfo(
             newFilter: GetItemsFilter = state.value.filter,
             newSort: SortAndDirection = state.value.sortAndDirection,
@@ -257,7 +301,17 @@ class CollectionFolderViewModel
 
         override fun saveViewOptions(viewOptions: ViewOptions) {
             position = 0
+            val artistSourceChanged = viewOptions.artistSource != artistSource
             _state.update { it.copy(viewOptions = viewOptions) }
+            if (artistSourceChanged && state.value.filter.override == GetItemsFilterOverride.ARTIST) {
+                loadResults(
+                    true,
+                    state.value.sortAndDirection,
+                    recursive,
+                    state.value.filter,
+                    useSeriesForPrimary,
+                )
+            }
             viewModelScope.launch(ExceptionHandler() + WholphinDispatchers.IO) {
                 saveLibraryDisplayInfo(viewOptions = viewOptions)
                 if (!viewOptions.showBackdrop) {
@@ -269,11 +323,19 @@ class CollectionFolderViewModel
         override fun onClickRandom() {
             viewModelScope.launchIO {
                 try {
-                    val random =
-                        (state.value.items.successValue as? BlockingList<BaseItem?>)?.randomBlocking()
-                    Timber.d("Got random item: %s", random?.id)
-                    random?.destination()?.let {
-                        navigateTo(random.destination())
+                    val state = state.value
+                    val list = state.items.successValue as? BlockingList<BaseItem?>
+                    if (list != null) {
+                        goToRandom(
+                            navigateTo = ::navigateTo,
+                            parentId = itemId,
+                            filter = state.filter,
+                            sortAndDirection = state.sortAndDirection,
+                            recursive = recursive,
+                            list = list,
+                        )
+                    } else {
+                        Timber.w("state.value.items is not successful: %s", state.items)
                     }
                 } catch (ex: CancellationException) {
                     throw ex
@@ -399,13 +461,27 @@ class CollectionFolderViewModel
                 }
 
                 GetItemsFilterOverride.ARTIST -> {
-                    ApiRequestPager(
-                        api,
-                        createGetArtistsRequest(filter),
-                        GetArtistsHandler,
-                        viewModelScope,
-                        useSeriesForPrimary = useSeriesForPrimary,
-                    )
+                    when (artistSource) {
+                        ArtistSource.ARTIST -> {
+                            ApiRequestPager(
+                                api,
+                                createGetArtistsRequest(filter),
+                                GetArtistsHandler,
+                                viewModelScope,
+                                useSeriesForPrimary = useSeriesForPrimary,
+                            )
+                        }
+
+                        ArtistSource.ALBUM_ARTIST -> {
+                            ApiRequestPager(
+                                api,
+                                createGetAlbumArtistsRequest(filter),
+                                GetAlbumArtistsHandler,
+                                viewModelScope,
+                                useSeriesForPrimary = useSeriesForPrimary,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -417,6 +493,17 @@ class CollectionFolderViewModel
             val item = state.value.item.successValue
             return filter.applyTo(
                 GetArtistsRequest(
+                    parentId = item?.id,
+                    enableImageTypes = listOf(ImageType.PRIMARY, ImageType.THUMB),
+                    fields = SlimItemFields,
+                ),
+            )
+        }
+
+        private fun createGetAlbumArtistsRequest(filter: GetItemsFilter): GetAlbumArtistsRequest {
+            val item = state.value.item.successValue
+            return filter.applyTo(
+                GetAlbumArtistsRequest(
                     parentId = item?.id,
                     enableImageTypes = listOf(ImageType.PRIMARY, ImageType.THUMB),
                     fields = SlimItemFields,
@@ -492,37 +579,55 @@ class CollectionFolderViewModel
          */
         override suspend fun positionOfLetter(letter: Char): Int? =
             withContext(WholphinDispatchers.IO) {
-                val filter = state.value.filter
-                when (filter.override) {
-                    GetItemsFilterOverride.ARTIST -> {
-                        GetArtistsHandler.countMatching(
-                            api = api,
-                            request =
-                                createGetArtistsRequest(filter).copy(
-                                    enableImageTypes = null,
-                                    fields = null,
-                                    nameLessThan = letter.toString(),
-                                    limit = 0,
-                                    enableTotalRecordCount = true,
-                                    enableUserData = false,
-                                ),
-                        )
-                    }
+                val currentState = state.value
+                val before =
+                    when (currentState.filter.override) {
+                        GetItemsFilterOverride.ARTIST -> {
+                            when (artistSource) {
+                                ArtistSource.ARTIST -> {
+                                    GetArtistsHandler.countMatching(
+                                        api = api,
+                                        request =
+                                            createGetArtistsRequest(currentState.filter).copy(
+                                                enableImageTypes = null,
+                                                fields = null,
+                                                nameLessThan = letter.toString(),
+                                                limit = 0,
+                                                enableTotalRecordCount = true,
+                                                enableUserData = false,
+                                            ),
+                                    )
+                                }
 
-                    // GetPersonsRequest has no nameLessThan or startIndex, so /Persons cannot be
-                    // counted up to a letter at all
-                    GetItemsFilterOverride.PERSON -> {
-                        null
-                    }
+                                ArtistSource.ALBUM_ARTIST -> {
+                                    GetAlbumArtistsHandler.countMatching(
+                                        api = api,
+                                        request =
+                                            createGetAlbumArtistsRequest(currentState.filter).copy(
+                                                enableImageTypes = null,
+                                                fields = null,
+                                                nameLessThan = letter.toString(),
+                                                limit = 0,
+                                                enableTotalRecordCount = true,
+                                                enableUserData = false,
+                                            ),
+                                    )
+                                }
+                            }
+                        }
 
-                    GetItemsFilterOverride.NONE -> {
-                        GetItemsRequestHandler.countMatching(
-                            api = api,
-                            request =
+                        // GetPersonsRequest has no nameLessThan or startIndex, so /Persons cannot be
+                        // counted up to a letter at all
+                        GetItemsFilterOverride.PERSON -> {
+                            null
+                        }
+
+                        GetItemsFilterOverride.NONE -> {
+                            val request =
                                 createGetItemsRequest(
-                                    sortAndDirection = state.value.sortAndDirection,
+                                    sortAndDirection = currentState.sortAndDirection,
                                     recursive = recursive,
-                                    filter = filter,
+                                    filter = currentState.filter,
                                 ).copy(
                                     enableImageTypes = null,
                                     fields = null,
@@ -530,8 +635,13 @@ class CollectionFolderViewModel
                                     limit = 0,
                                     enableTotalRecordCount = true,
                                     enableUserData = false,
-                                ),
-                        )
+                                )
+                            GetItemsRequestHandler.countMatching(api, request)
+                        }
+                    }
+                before?.let { count ->
+                    currentState.items.successValue?.let { items ->
+                        currentState.sortAndDirection.letterPosition(count, items.size)
                     }
                 }
             }
@@ -813,6 +923,33 @@ fun CollectionFolderViewContent(
     positionCallback: ((columns: Int, position: Int) -> Unit)? = null,
     filterOptions: List<ItemFilterBy<*>> = DefaultFilterOptions,
     focusRequesterOnEmpty: FocusRequester? = null,
+    gridCardContent: @Composable CollectionFolderViewScope.(
+        GridItemDetails<BaseItem>,
+    ) -> Unit = { (item, index, onClick, onLongClick, widthPx, mod) ->
+        GridCard(
+            item = item,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            imageContentScale = viewOptions.contentScale.scale,
+            imageAspectRatio = viewOptions.aspectRatio.ratio,
+            imageType = viewOptions.imageType,
+            showTitle = viewOptions.showTitles,
+            fillWidth = widthPx,
+            modifier = mod,
+        )
+    },
+    listItemContent: @Composable CollectionFolderViewScope.(
+        GridItemDetails<BaseItem>,
+    ) -> Unit = { (item, index, onClick, onLongClick, _, mod) ->
+        CollectionFolderListItem(
+            item = item,
+            dense = viewOptions.type == ViewOptionsType.DENSE_LIST,
+            collectionType = collectionType,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = mod,
+        )
+    },
 ) {
     var position by rememberInt(savedPosition)
 
@@ -975,11 +1112,22 @@ fun CollectionFolderViewContent(
                                 focusRequester?.tryRequestFocus()
                                 clickedRandom = false
                             }
+                            val scope =
+                                object : CollectionFolderViewScope {
+                                    override val viewOptions: ViewOptions
+                                        get() = state.viewOptions
+                                    override val collectionType: CollectionType?
+                                        get() = item?.data?.collectionType
+                                    override val sortAndDirection: SortAndDirection
+                                        get() = state.sortAndDirection
+                                    override val collectionSize: Int
+                                        get() = pager.data.size
+                                }
+
                             Box(Modifier.fillMaxSize()) {
                                 if (state.viewOptions.type == ViewOptionsType.GRID) {
-                                    CollectionFolderGrid(
+                                    scope.CollectionFolderGrid(
                                         preferences = preferences,
-                                        collectionType = item?.data?.collectionType,
                                         initialPosition = savedPosition,
                                         items = pager.data,
                                         sortAndDirection = state.sortAndDirection,
@@ -993,12 +1141,12 @@ fun CollectionFolderViewContent(
                                             positionCallback?.invoke(columns, pos)
                                         },
                                         letterPosition = { viewActions.positionOfLetter(it) ?: -1 },
-                                        viewOptions = state.viewOptions,
                                         onClickPlay = gridActions.onClickPlayRemoteButton!!,
                                         focusedItem = focusedItem,
+                                        cardContent = gridCardContent,
                                     )
                                 } else {
-                                    CollectionFolderList(
+                                    scope.CollectionFolderList(
                                         preferences = preferences,
                                         collectionType = item?.data?.collectionType,
                                         initialPosition = savedPosition,
@@ -1014,9 +1162,9 @@ fun CollectionFolderViewContent(
                                             positionCallback?.invoke(columns, pos)
                                         },
                                         letterPosition = { viewActions.positionOfLetter(it) ?: -1 },
-                                        viewOptions = state.viewOptions,
                                         onClickPlay = gridActions.onClickPlayRemoteButton!!,
                                         focusedItem = focusedItem,
+                                        itemContent = listItemContent,
                                     )
                                 }
                                 androidx.compose.animation.AnimatedVisibility(
@@ -1047,6 +1195,7 @@ fun CollectionFolderViewContent(
         ViewOptionsDialog(
             viewOptions = state.viewOptions,
             defaultViewOptions = defaultViewOptions,
+            showArtistSource = state.filter.override == GetItemsFilterOverride.ARTIST,
             onDismissRequest = {
                 showViewOptions = false
                 viewActions.saveViewOptions(state.viewOptions)
@@ -1054,4 +1203,14 @@ fun CollectionFolderViewContent(
             onViewOptionsChange = viewActions::saveViewOptions,
         )
     }
+}
+
+/**
+ * Scope with global data for [CollectionFolderView], [CollectionFolderGrid], [CollectionFolderList], and individual items
+ */
+interface CollectionFolderViewScope {
+    val viewOptions: ViewOptions
+    val collectionType: CollectionType?
+    val sortAndDirection: SortAndDirection
+    val collectionSize: Int
 }
