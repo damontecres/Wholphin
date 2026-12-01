@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.data.model.GetItemsFilter
 import com.github.damontecres.wholphin.data.model.GetItemsFilterOverride
 import com.github.damontecres.wholphin.services.DeletedItem
 import com.github.damontecres.wholphin.services.MediaManagementService
+import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.successQueryResult
 import com.github.damontecres.wholphin.ui.successResponse
 import com.github.damontecres.wholphin.util.GetAlbumArtistsHandler
@@ -29,12 +30,14 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.api.client.ApiClient
-import org.jellyfin.sdk.api.client.extensions.userLibraryApi
-import org.jellyfin.sdk.api.operations.UserLibraryApi
+import org.jellyfin.sdk.api.client.extensions.libraryApi
+import org.jellyfin.sdk.api.operations.LibraryApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.SortOrder
 import org.jellyfin.sdk.model.api.request.GetAlbumArtistsRequest
 import org.jellyfin.sdk.model.api.request.GetArtistsRequest
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
@@ -56,13 +59,14 @@ class CollectionFolderViewModelTest {
     private val mockApi = mockk<ApiClient>(relaxed = true)
     private val mockServerRepository = mockk<ServerRepository>(relaxed = true)
     private val mockMediaManagementService = mockk<MediaManagementService>(relaxed = true)
-    private val mockUserLibraryApi = mockk<UserLibraryApi>()
+    private val mockLibraryApi = mockk<LibraryApi>()
 
     private val artistsRequest = slot<GetArtistsRequest>()
     private val albumArtistsRequest = slot<GetAlbumArtistsRequest>()
     private val itemsRequest = slot<GetItemsRequest>()
 
     private val libraryId = UUID.randomUUID()
+    private var sortAndDirection: SortAndDirection? = null
 
     private val library =
         BaseItemDto(
@@ -75,8 +79,8 @@ class CollectionFolderViewModelTest {
     fun setUp() {
         WholphinDispatchers.configure(testDispatcher)
 
-        every { mockApi.userLibraryApi } returns mockUserLibraryApi
-        coEvery { mockUserLibraryApi.getItem(libraryId) } returns successResponse(library)
+        every { mockApi.libraryApi } returns mockLibraryApi
+        coEvery { mockLibraryApi.getItem(libraryId) } returns successResponse(library)
 
         // No current user, so no saved LibraryDisplayInfo is consulted
         every { mockServerRepository.currentUser } returns null
@@ -100,6 +104,7 @@ class CollectionFolderViewModelTest {
 
     @After
     fun tearDown() {
+        sortAndDirection = null
         WholphinDispatchers.reset()
         unmockkObject(GetItemsRequestHandler)
         unmockkObject(GetArtistsHandler)
@@ -127,7 +132,7 @@ class CollectionFolderViewModelTest {
         serverReportService = mockk(relaxed = true),
         filterOptionCache = mockk(relaxed = true),
         itemId = libraryId.toString(),
-        initialSortAndDirection = null,
+        initialSortAndDirection = sortAndDirection,
         recursive = true,
         collectionFilter = CollectionFolderFilter(filter = filter),
         useSeriesForPrimary = false,
@@ -232,6 +237,54 @@ class CollectionFolderViewModelTest {
             assertEquals("K", itemsRequest.captured.nameLessThan)
             assertEquals(libraryId, itemsRequest.captured.parentId)
             assertEquals(0, itemsRequest.captured.limit)
+        }
+
+    @Test
+    fun `positionOfLetter reverses items offset for descending sort`() =
+        runTest(testDispatcher) {
+            sortAndDirection = SortAndDirection(ItemSortBy.SORT_NAME, SortOrder.DESCENDING)
+            val requests = mutableListOf<GetItemsRequest>()
+            coEvery { GetItemsRequestHandler.execute(mockApi, capture(requests)) } coAnswers {
+                successQueryResult(totalRecordCount = if (requests.last().nameLessThan == null) 100 else 40)
+            }
+            val viewModel = createViewModel(GetItemsFilter(override = GetItemsFilterOverride.NONE))
+            advanceUntilIdle()
+            requests.clear()
+
+            assertEquals(60, viewModel.positionOfLetter('K'))
+            assertEquals(1, requests.size)
+            assertEquals("K", requests[0].nameLessThan)
+        }
+
+    @Test
+    fun `positionOfLetter reverses artist offset for descending sort`() =
+        runTest(testDispatcher) {
+            sortAndDirection = SortAndDirection(ItemSortBy.SORT_NAME, SortOrder.DESCENDING)
+            val requests = mutableListOf<GetArtistsRequest>()
+            coEvery { GetArtistsHandler.execute(mockApi, capture(requests)) } coAnswers {
+                successQueryResult(totalRecordCount = if (requests.last().nameLessThan == null) 10 else 3)
+            }
+            val viewModel = createViewModel(GetItemsFilter(override = GetItemsFilterOverride.ARTIST))
+            advanceUntilIdle()
+            requests.clear()
+
+            assertEquals(7, viewModel.positionOfLetter('K'))
+            assertEquals(1, requests.size)
+            assertEquals("K", requests[0].nameLessThan)
+        }
+
+    @Test
+    fun `descending position stays in bounds when the letter has no earlier titles`() =
+        runTest(testDispatcher) {
+            sortAndDirection = SortAndDirection(ItemSortBy.SORT_NAME, SortOrder.DESCENDING)
+            val requests = mutableListOf<GetItemsRequest>()
+            coEvery { GetItemsRequestHandler.execute(mockApi, capture(requests)) } coAnswers {
+                successQueryResult(totalRecordCount = if (requests.last().nameLessThan == null) 12 else 0)
+            }
+            val viewModel = createViewModel(GetItemsFilter(override = GetItemsFilterOverride.NONE))
+            advanceUntilIdle()
+
+            assertEquals(11, viewModel.positionOfLetter('A'))
         }
 
     companion object {

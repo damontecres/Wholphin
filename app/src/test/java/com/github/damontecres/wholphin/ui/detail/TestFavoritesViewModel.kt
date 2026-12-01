@@ -18,29 +18,36 @@ import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.test.item
 import com.github.damontecres.wholphin.test.movie
+import com.github.damontecres.wholphin.ui.components.CollectionFolderState
 import com.github.damontecres.wholphin.ui.components.ViewOptions
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.main.settings.Library
 import com.github.damontecres.wholphin.ui.successQueryResult
 import com.github.damontecres.wholphin.util.DataLoadingState
+import com.github.damontecres.wholphin.util.GetItemsRequestHandler
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.slot
+import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.api.client.ApiClient
-import org.jellyfin.sdk.api.client.extensions.artistsApi
-import org.jellyfin.sdk.api.client.extensions.itemsApi
-import org.jellyfin.sdk.api.client.extensions.personsApi
-import org.jellyfin.sdk.api.operations.ArtistsApi
-import org.jellyfin.sdk.api.operations.ItemsApi
-import org.jellyfin.sdk.api.operations.PersonsApi
+import org.jellyfin.sdk.api.client.extensions.artistApi
+import org.jellyfin.sdk.api.client.extensions.libraryApi
+import org.jellyfin.sdk.api.client.extensions.personApi
+import org.jellyfin.sdk.api.operations.ArtistApi
+import org.jellyfin.sdk.api.operations.LibraryApi
+import org.jellyfin.sdk.api.operations.PersonApi
 import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.SortOrder
 import org.jellyfin.sdk.model.api.request.GetArtistsRequest
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import org.jellyfin.sdk.model.api.request.GetPersonsRequest
@@ -66,15 +73,15 @@ class TestFavoritesViewModel {
     private val rememberedTabService: RememberedTabService = mockk()
     private val navDrawerService: NavDrawerService = mockk()
 
-    private val itemsApi: ItemsApi = mockk()
-    private val artistsApi: ArtistsApi = mockk()
-    private val personsApi: PersonsApi = mockk()
+    private val libraryApi: LibraryApi = mockk()
+    private val artistsApi: ArtistApi = mockk()
+    private val personsApi: PersonApi = mockk()
 
     @Before
     fun setup() {
-        every { api.itemsApi } returns itemsApi
-        every { api.artistsApi } returns artistsApi
-        every { api.personsApi } returns personsApi
+        every { api.libraryApi } returns libraryApi
+        every { api.artistApi } returns artistsApi
+        every { api.personApi } returns personsApi
         every { navDrawerService.state } returns
             MutableStateFlow(
                 NavDrawerItemState(
@@ -111,6 +118,30 @@ class TestFavoritesViewModel {
     private val items = listOf(BaseItem(movie()))
 
     private val empty = emptyList<BaseItem>()
+
+    @Test
+    fun `letter jump counts matching favorites and uses loaded total for descending sort`() =
+        runTest {
+            val request = slot<GetItemsRequest>()
+            mockkObject(GetItemsRequestHandler)
+            try {
+                coEvery { GetItemsRequestHandler.execute(api, capture(request)) } returns
+                    successQueryResult(totalRecordCount = 3)
+                val viewModel = createViewModel()
+                viewModel.state.value.favorites[BaseItemKind.MOVIE] =
+                    CollectionFolderState(
+                        items = DataLoadingState.Success(List(10) { null }),
+                        sortAndDirection = SortAndDirection(ItemSortBy.SORT_NAME, SortOrder.DESCENDING),
+                        viewOptions = ViewOptions(),
+                    )
+
+                assertEquals(7, viewModel.createTypedProvider(BaseItemKind.MOVIE).positionOfLetter('K'))
+                assertEquals("K", request.captured.nameLessThan)
+                coVerify(exactly = 1) { GetItemsRequestHandler.execute(api, any<GetItemsRequest>()) }
+            } finally {
+                unmockkObject(GetItemsRequestHandler)
+            }
+        }
 
     private fun successJob(items: List<BaseItem>) = CompletableDeferred(DataLoadingState.Success(items))
 
@@ -279,7 +310,10 @@ class TestFavoritesViewModel {
     fun `Test fetchType basic`() =
         runTest {
             val movie = movie()
-            coEvery { itemsApi.getItems(any<GetItemsRequest>()) } returns successQueryResult(listOf(movie))
+            coEvery { libraryApi.getItems(any<GetItemsRequest>()) } returns
+                successQueryResult(
+                    listOf(movie),
+                )
 
             val viewModel = createViewModel()
             val data =
@@ -299,14 +333,14 @@ class TestFavoritesViewModel {
                     assertTrue(st.items is DataLoadingState.Success)
                 }
             }
-            coVerify(exactly = 1) { itemsApi.getItems(any<GetItemsRequest>()) }
+            coVerify(exactly = 1) { libraryApi.getItems(any<GetItemsRequest>()) }
         }
 
     @Test
     fun `Test fetchType with error`() =
         runTest {
             val ex = Exception()
-            coEvery { itemsApi.getItems(any<GetItemsRequest>()) } throws ex
+            coEvery { libraryApi.getItems(any<GetItemsRequest>()) } throws ex
 
             val viewModel = createViewModel()
             val data =
@@ -327,13 +361,13 @@ class TestFavoritesViewModel {
                     assertEquals(ex, (st.items as DataLoadingState.Error).exception)
                 }
             }
-            coVerify(exactly = 1) { itemsApi.getItems(any<GetItemsRequest>()) }
+            coVerify(exactly = 1) { libraryApi.getItems(any<GetItemsRequest>()) }
         }
 
     @Test
     fun `Test fetchType with empty result does not add tab`() =
         runTest {
-            coEvery { itemsApi.getItems(any<GetItemsRequest>()) } returns successQueryResult()
+            coEvery { libraryApi.getItems(any<GetItemsRequest>()) } returns successQueryResult()
 
             val viewModel = createViewModel()
             val data =
@@ -355,7 +389,7 @@ class TestFavoritesViewModel {
                     assertEquals(0, (st.items as DataLoadingState.Success).data.size)
                 }
             }
-            coVerify(exactly = 1) { itemsApi.getItems(any<GetItemsRequest>()) }
+            coVerify(exactly = 1) { libraryApi.getItems(any<GetItemsRequest>()) }
         }
 
     @Test
@@ -383,7 +417,7 @@ class TestFavoritesViewModel {
                 }
             }
             coVerify(exactly = 1) { artistsApi.getArtists(any<GetArtistsRequest>()) }
-            coVerify(exactly = 0) { itemsApi.getItems(any<GetItemsRequest>()) }
+            coVerify(exactly = 0) { libraryApi.getItems(any<GetItemsRequest>()) }
             coVerify(exactly = 0) { personsApi.getPersons(any<GetPersonsRequest>()) }
         }
 
@@ -412,7 +446,7 @@ class TestFavoritesViewModel {
                 }
             }
             coVerify(exactly = 1) { personsApi.getPersons(any<GetPersonsRequest>()) }
-            coVerify(exactly = 0) { itemsApi.getItems(any<GetItemsRequest>()) }
+            coVerify(exactly = 0) { libraryApi.getItems(any<GetItemsRequest>()) }
             coVerify(exactly = 0) { artistsApi.getArtists(any<GetArtistsRequest>()) }
         }
 }
