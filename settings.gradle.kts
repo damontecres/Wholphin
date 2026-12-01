@@ -17,7 +17,7 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         @Suppress("ktlint:standard:property-naming")
-        val WholphinExtensionsUsername: String? by settings
+        val WholphinExtensionsUsername = providers.gradleProperty("WholphinExtensionsUsername").orNull
         if (!WholphinExtensionsUsername.isNullOrBlank()) {
             maven("https://maven.pkg.github.com/damontecres/wholphin-extensions") {
                 name = "WholphinExtensions"
