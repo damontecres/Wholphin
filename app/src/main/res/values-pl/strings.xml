@@ -806,4 +806,5 @@
     <string name="managed_by_server">Zarządzane przez serwer</string>
     <string name="error">Błąd</string>
     <string name="dolby_vision_invalid">Niepoprawne Dolby Vision</string>
+    <string name="direct_play_invalid_dovi">Odtwarzanie bezpośrednie poza Dolby Vision</string>
 </resources>
