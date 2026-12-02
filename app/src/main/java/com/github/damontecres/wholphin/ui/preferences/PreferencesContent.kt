@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -63,6 +64,7 @@ import com.github.damontecres.wholphin.preferences.basicPreferences
 import com.github.damontecres.wholphin.preferences.experimentalPreferences
 import com.github.damontecres.wholphin.preferences.lazyListWrapScrolling
 import com.github.damontecres.wholphin.preferences.screensaverPreferences
+import com.github.damontecres.wholphin.preferences.updatePlaybackOverrides
 import com.github.damontecres.wholphin.preferences.updatePlaybackPreferences
 import com.github.damontecres.wholphin.services.Release
 import com.github.damontecres.wholphin.services.SeerrConnectionStatus
@@ -88,6 +90,8 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.profile.AvcLevel
+import com.github.damontecres.wholphin.util.profile.HevcLevel
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.util.Locale
@@ -665,6 +669,76 @@ fun PreferencesContent(
                                             },
                                         )
                                     }
+                                }
+
+                                AppPreference.AvcLevelOverride -> {
+                                    val possibleValues = stringArrayResource(R.array.avc_levels)
+                                    val value = preferences.playbackPreferences.overrides.avcLevel
+                                    val level = remember(value) { AvcLevel.entries.firstOrNull { it.level == value } }
+                                    val selectedIndex =
+                                        remember(value) {
+                                            level?.ordinal ?: viewModel.detectedAvcLevel.ordinal
+                                        }
+                                    val summary =
+                                        remember(value, resources) {
+                                            if (level == viewModel.detectedAvcLevel) {
+                                                resources.getString(R.string.default_track) + " - " + possibleValues[selectedIndex]
+                                            } else {
+                                                possibleValues[selectedIndex]
+                                            }
+                                        }
+
+                                    ChoicePreference(
+                                        title = stringResource(pref.title),
+                                        summary = summary,
+                                        interactionSource = interactionSource,
+                                        possibleValues = possibleValues.toList(),
+                                        selectedIndex = selectedIndex,
+                                        onValueChange = { index ->
+                                            scope.launch(ExceptionHandler()) {
+                                                val newValue = AvcLevel.entries[index]
+                                                preferences =
+                                                    viewModel.preferenceDataStore.updateData { prefs ->
+                                                        prefs.updatePlaybackOverrides {
+                                                            avcLevel = newValue.level
+                                                        }
+                                                    }
+                                            }
+                                        },
+                                        valueDisplay = { index, item ->
+                                            Text(possibleValues[index])
+                                        },
+                                        subtitleDisplay = { index, item ->
+                                            if (index == viewModel.detectedAvcLevel.ordinal) {
+                                                {
+                                                    Text(stringResource(R.string.default_track))
+                                                }
+                                            } else {
+                                                null
+                                            }
+                                        },
+                                        modifier = focusModifier,
+                                    )
+                                }
+
+                                AppPreference.HevcLevelOverride -> {
+                                    ChooseLevelPreference(
+                                        title = stringResource(pref.title),
+                                        preferences = preferences,
+                                        possibleValues = R.array.hevc_levels,
+                                        entries = HevcLevel.entries,
+                                        detected = viewModel.detectedHevcLevel,
+                                        getter = { it.hevcLevel },
+                                        onValueChange = { newValue ->
+                                            viewModel.preferenceDataStore.updateData { prefs ->
+                                                prefs.updatePlaybackOverrides {
+                                                    hevcLevel = newValue.level
+                                                }
+                                            }
+                                        },
+                                        interactionSource = interactionSource,
+                                        modifier = focusModifier,
+                                    )
                                 }
 
                                 else -> {

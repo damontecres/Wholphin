@@ -19,6 +19,7 @@ import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.resetSubtitles
 import com.github.damontecres.wholphin.preferences.updateSubtitlePreferences
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.Release
 import com.github.damontecres.wholphin.services.ScreensaverService
@@ -30,6 +31,8 @@ import com.github.damontecres.wholphin.ui.setup.ServerVersionSupported
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.profile.AvcLevel
+import com.github.damontecres.wholphin.util.profile.HevcLevel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,6 +59,7 @@ class PreferencesViewModel
         private val seerrServerRepository: SeerrServerRepository,
         private val updateChecker: UpdateChecker,
         private val serverReportService: ServerReportService,
+        private val deviceProfileService: DeviceProfileService,
     ) : ViewModel() {
         val currentUser =
             serverRepository.currentUserFlow.stateIn(
@@ -71,6 +75,16 @@ class PreferencesViewModel
             )
 
         val seerrConnection = seerrServerRepository.connection
+
+        val detectedAvcLevel =
+            deviceProfileService.mediaCodecCapabilitiesTest.getAVCMainLevel().let { level ->
+                AvcLevel.entries.firstOrNull { it.level == level } ?: AvcLevel.entries.first()
+            }
+
+        val detectedHevcLevel =
+            deviceProfileService.mediaCodecCapabilitiesTest.getHevcMainLevel().let { level ->
+                HevcLevel.entries.firstOrNull { it.level == level } ?: HevcLevel.entries.first()
+            }
 
         private val _quickConnectStatus = MutableStateFlow<LoadingState>(LoadingState.Pending)
         val quickConnectStatus: StateFlow<LoadingState> = _quickConnectStatus
