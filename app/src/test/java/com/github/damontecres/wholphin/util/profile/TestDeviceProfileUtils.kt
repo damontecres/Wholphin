@@ -4,6 +4,7 @@ import io.mockk.every
 import io.mockk.mockk
 import org.jellyfin.sdk.model.api.CodecType
 import org.jellyfin.sdk.model.api.DeviceProfile
+import org.jellyfin.sdk.model.api.DlnaProfileType
 import org.jellyfin.sdk.model.api.ProfileConditionValue
 import org.junit.Assert
 import org.junit.Test
@@ -33,6 +34,7 @@ class TestDeviceProfileUtils {
         mediaTest: MediaCodecCapabilitiesTest,
         jellyfinTenEleven: Boolean = false,
         decodeAv1: Boolean = false,
+        downMixAudio: Boolean = false,
         forceEnabledHdr: Set<String> = emptySet(),
         forceDisabledHdr: Set<String> = emptySet(),
         directPlayInvalidDolbyVision: Boolean = false,
@@ -41,7 +43,7 @@ class TestDeviceProfileUtils {
             mediaTest = mediaTest,
             maxBitrate = 100_000_000,
             isAC3Enabled = true,
-            downMixAudio = false,
+            downMixAudio = downMixAudio,
             assDirectPlay = true,
             pgsDirectPlay = true,
             decodeAv1 = decodeAv1,
@@ -160,5 +162,22 @@ class TestDeviceProfileUtils {
                 forceDisabledHdr = setOf(WholphinVideoRangeType.DOVI.serialName),
             )
         Assert.assertTrue(unsupportedRangeTypes(profile, Codec.Video.AV1).contains(WholphinVideoRangeType.DOVI.serialName))
+    }
+
+    private fun transcodingMaxAudioChannels(profile: DeviceProfile): String? =
+        profile.transcodingProfiles.single { it.type == DlnaProfileType.VIDEO }.maxAudioChannels
+
+    @Test
+    fun `Test video transcoding profile allows 8 audio channels`() {
+        val profile = buildProfile(mockk(relaxed = true))
+
+        Assert.assertEquals("8", transcodingMaxAudioChannels(profile))
+    }
+
+    @Test
+    fun `Test video transcoding profile allows 2 audio channels when downmixing to stereo`() {
+        val profile = buildProfile(mockk(relaxed = true), downMixAudio = true)
+
+        Assert.assertEquals("2", transcodingMaxAudioChannels(profile))
     }
 }
