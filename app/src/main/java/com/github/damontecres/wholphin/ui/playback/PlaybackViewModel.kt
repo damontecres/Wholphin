@@ -75,6 +75,7 @@ import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.checkForSupport
 import com.github.damontecres.wholphin.util.mpv.mpvDeviceProfile
 import com.github.damontecres.wholphin.util.profile.Codec
+import com.github.damontecres.wholphin.util.profile.forReencodedAudio
 import com.github.damontecres.wholphin.util.subtitleMimeTypes
 import com.github.damontecres.wholphin.util.supportItemKinds
 import dagger.assisted.Assisted
@@ -672,21 +673,23 @@ class PlaybackViewModel
                 )
                 _state.update { it.copy(maxBitrate = maxBitrate) }
 
+                val deviceProfile =
+                    if (currentPlayer.value!!.backend == PlayerBackend.EXO_PLAYER) {
+                        deviceProfileService.getOrCreateDeviceProfile(
+                            preferences.appPreferences,
+                            serverRepository.currentServer?.serverVersion,
+                        )
+                    } else {
+                        mpvDeviceProfile
+                    }
+                val allowAudioStreamCopy = enableDirectStream
                 val response by
                     api.mediaInfoApi
                         .getPostedPlaybackInfo(
                             itemId,
                             PlaybackInfoDto(
                                 startTimeTicks = null,
-                                deviceProfile =
-                                    if (currentPlayer.value!!.backend == PlayerBackend.EXO_PLAYER) {
-                                        deviceProfileService.getOrCreateDeviceProfile(
-                                            preferences.appPreferences,
-                                            serverRepository.currentServer?.serverVersion,
-                                        )
-                                    } else {
-                                        mpvDeviceProfile
-                                    },
+                                deviceProfile = if (allowAudioStreamCopy) deviceProfile else deviceProfile.forReencodedAudio(),
                                 maxAudioChannels = null,
                                 audioStreamIndex = audioIndex,
                                 subtitleStreamIndex = subtitleIndex,
@@ -696,7 +699,7 @@ class PlaybackViewModel
                                 enableDirectPlay = enableDirectPlay,
                                 enableDirectStream = enableDirectStream,
                                 allowVideoStreamCopy = enableDirectStream,
-                                allowAudioStreamCopy = enableDirectStream,
+                                allowAudioStreamCopy = allowAudioStreamCopy,
                                 enableTranscoding = true,
                                 autoOpenLiveStream = true,
                             ),

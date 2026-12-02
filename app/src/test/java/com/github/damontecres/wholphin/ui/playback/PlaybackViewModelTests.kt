@@ -43,6 +43,7 @@ import com.github.damontecres.wholphin.ui.successResponse
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
+import com.github.damontecres.wholphin.util.profile.Codec
 import com.github.damontecres.wholphin.util.reset
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -68,11 +69,14 @@ import org.jellyfin.sdk.api.operations.VideoApi
 import org.jellyfin.sdk.model.DeviceInfo
 import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.DlnaProfileType
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.MediaSegmentDtoQueryResult
 import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.jellyfin.sdk.model.api.MediaStreamType
+import org.jellyfin.sdk.model.api.PlaybackInfoDto
 import org.jellyfin.sdk.model.api.PlaybackInfoResponse
+import org.jellyfin.sdk.model.deviceprofile.buildDeviceProfile
 import org.jellyfin.sdk.model.extensions.inWholeTicks
 import org.jellyfin.sdk.model.extensions.ticks
 import org.junit.After
@@ -333,6 +337,39 @@ class PlaybackViewModelTests {
                     playSessionId = playSessionId,
                 )
             }
+        }
+
+    private suspend fun TestScope.requestedVideoAudioCodecs(forceTranscoding: Boolean): String? {
+        setupPreferences { cinemaMode = false }
+        coEvery { mockLibraryApi.getItem(movie.id) } returns successResponse(movie)
+        coEvery { mockDeviceProfileService.getOrCreateDeviceProfile(any(), any()) } returns
+            buildDeviceProfile {
+                transcodingProfile {
+                    type = DlnaProfileType.VIDEO
+                    audioCodec(Codec.Audio.AAC, Codec.Audio.AC3, Codec.Audio.EAC3)
+                }
+            }
+
+        createViewModel(Destination.Playback(movie.id, 0L, forceTranscoding = forceTranscoding))
+
+        val request = slot<PlaybackInfoDto>()
+        coVerify(exactly = 1) { mockMediaInfoApi.getPostedPlaybackInfo(any(), capture(request)) }
+        return request.captured.deviceProfile
+            ?.transcodingProfiles
+            ?.single()
+            ?.audioCodec
+    }
+
+    @Test
+    fun `Playback asks for every audio codec of the device profile`() =
+        runTest(testDispatcher) {
+            Assert.assertEquals("aac,ac3,eac3", requestedVideoAudioCodecs(forceTranscoding = false))
+        }
+
+    @Test
+    fun `Forced transcoding does not ask the server to encode E-AC3`() =
+        runTest(testDispatcher) {
+            Assert.assertEquals("aac,ac3", requestedVideoAudioCodecs(forceTranscoding = true))
         }
 
     @Test

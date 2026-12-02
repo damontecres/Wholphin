@@ -4,7 +4,9 @@ import io.mockk.every
 import io.mockk.mockk
 import org.jellyfin.sdk.model.api.CodecType
 import org.jellyfin.sdk.model.api.DeviceProfile
+import org.jellyfin.sdk.model.api.DlnaProfileType
 import org.jellyfin.sdk.model.api.ProfileConditionValue
+import org.jellyfin.sdk.model.deviceprofile.buildDeviceProfile
 import org.junit.Assert
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -160,5 +162,25 @@ class TestDeviceProfileUtils {
                 forceDisabledHdr = setOf(WholphinVideoRangeType.DOVI.serialName),
             )
         Assert.assertTrue(unsupportedRangeTypes(profile, Codec.Video.AV1).contains(WholphinVideoRangeType.DOVI.serialName))
+    }
+
+    @Test
+    fun `Test profile for re-encoded audio leaves E-AC3 out of video transcoding`() {
+        val profile =
+            buildDeviceProfile {
+                transcodingProfile {
+                    type = DlnaProfileType.VIDEO
+                    audioCodec(Codec.Audio.AAC, Codec.Audio.AC3, Codec.Audio.EAC3)
+                }
+                transcodingProfile {
+                    type = DlnaProfileType.AUDIO
+                    audioCodec(Codec.Audio.AC3, Codec.Audio.EAC3)
+                }
+            }
+
+        Assert.assertEquals(
+            listOf("aac,ac3", "ac3,eac3"),
+            profile.forReencodedAudio().transcodingProfiles.map { it.audioCodec },
+        )
     }
 }
