@@ -13,6 +13,7 @@ import com.github.damontecres.wholphin.data.model.TrackFlag
 import com.github.damontecres.wholphin.data.model.TrackFlag.Companion.has
 import com.github.damontecres.wholphin.data.model.TrackIndex
 import com.github.damontecres.wholphin.data.model.asRelative
+import com.github.damontecres.wholphin.preferences.MaxResolution
 import com.github.damontecres.wholphin.preferences.SubtitleModePreference
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.preferences.UserProfileSettings
@@ -107,28 +108,50 @@ class StreamChoiceService
         ) = saveSeriesTrackChoice(dto, type, null, ActivationFlag.ONLY_FORCED)
 
         /**
-         * Returns the [MediaSourceInfo] that matched the [ItemPlayback] or else the one with the highest resolution
+         * Returns the [MediaSourceInfo] that matched the [ItemPlayback] or else the one with the
+         * highest resolution that is not above [maxResolution]
          */
         fun chooseSource(
             dto: BaseItemDto,
             itemPlayback: ItemPlayback?,
+            maxResolution: MaxResolution = MaxResolution.NO_LIMIT,
         ): MediaSourceInfo? =
             itemPlayback?.sourceId?.let { dto.mediaSources?.firstOrNull { it.id?.toUUIDOrNull() == itemPlayback.sourceId } }
-                ?: chooseSource(dto.mediaSources) // dto.mediaSources?.firstOrNull()
+                ?: chooseSource(dto.mediaSources, maxResolution) // dto.mediaSources?.firstOrNull()
 
         /**
-         * Returns the [MediaSourceInfo] with the highest video resolution
+         * Returns the [MediaSourceInfo] with the highest video resolution that is not above
+         * [maxResolution]
+         *
+         * A source above the cap cannot play as-is: the server has to downscale it, which is a
+         * video re-encode, and with video transcoding disabled it hands out a copy instead. When
+         * every source is above the cap the highest one is still returned rather than none.
          */
-        fun chooseSource(sources: List<MediaSourceInfo>?) =
-            sources?.letNotEmpty { sources ->
-                val result =
-                    sources.maxByOrNull { s ->
+        fun chooseSource(
+            sources: List<MediaSourceInfo>?,
+            maxResolution: MaxResolution = MaxResolution.NO_LIMIT,
+        ) = sources?.letNotEmpty { sources ->
+            val withinCap =
+                sources.filter { source ->
+                    maxResolution == MaxResolution.NO_LIMIT ||
+                        (
+                            source.mediaStreams
+                                ?.firstOrNull { it.type == MediaStreamType.VIDEO }
+                                ?.height
+                                ?.let { it <= maxResolution.value }
+                                ?: true
+                        )
+                }
+            val result =
+                withinCap
+                    .ifEmpty { sources }
+                    .maxByOrNull { s ->
                         s.mediaStreams?.firstOrNull { it.type == MediaStreamType.VIDEO }?.let { video ->
                             (video.width ?: 0) * (video.height ?: 0)
                         } ?: 0
                     }
-                result
-            }
+            result
+        }
 
         /**
          * Returns the audio stream that should play
