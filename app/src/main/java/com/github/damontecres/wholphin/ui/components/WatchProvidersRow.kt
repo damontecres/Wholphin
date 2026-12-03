@@ -44,7 +44,7 @@ fun WatchProvidersRow(
         )
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             providers.forEach { provider ->
@@ -69,8 +69,8 @@ private fun WatchProviderLogo(
         contentScale = ContentScale.Crop,
         modifier =
             modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(32.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
     )
 }
