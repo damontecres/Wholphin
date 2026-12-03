@@ -14,11 +14,12 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * A 4K source next to the 1080p one cannot play as-is: it is reported with
+ * The server orders the sources by its own preference and the first one is what it
+ * auto-plays; picking the highest resolution instead ignored that order. A 4K source
+ * next to the 1080p one also cannot play as-is: it is reported with
  * `SupportsDirectPlay = false` and `VideoResolutionNotSupported` in
  * `TranscodeReasons`, and with video transcoding disabled the server hands out a
- * copy instead of a downscale. Picking it anyway (the highest resolution) either
- * plays a video copy the device has to downscale itself or fails outright.
+ * copy instead of a downscale.
  */
 class ChooseSourceTest {
     private val service =
@@ -28,12 +29,17 @@ class ChooseSourceTest {
         )
 
     @Test
-    fun `without a cap the highest resolution is chosen`() {
+    fun `the server's first source is chosen`() {
+        assertEquals(1920, chooseSource(listOf(source(1920, 1080), source(3840, 2160))))
+    }
+
+    @Test
+    fun `the server's order is kept when it prefers the higher resolution`() {
         assertEquals(3840, chooseSource(listOf(source(3840, 2160), source(1920, 1080))))
     }
 
     @Test
-    fun `a source above the maximum resolution is not chosen`() {
+    fun `a source above the maximum resolution is skipped`() {
         val width =
             chooseSource(
                 listOf(source(3840, 2160), source(1920, 1080)),
@@ -43,7 +49,7 @@ class ChooseSourceTest {
     }
 
     @Test
-    fun `the highest source is still chosen when every source is above the cap`() {
+    fun `the server's first source is kept when every source is above the cap`() {
         val width =
             chooseSource(
                 listOf(source(3840, 2160), source(2560, 1440)),

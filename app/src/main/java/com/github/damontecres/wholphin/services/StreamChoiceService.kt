@@ -108,8 +108,8 @@ class StreamChoiceService
         ) = saveSeriesTrackChoice(dto, type, null, ActivationFlag.ONLY_FORCED)
 
         /**
-         * Returns the [MediaSourceInfo] that matched the [ItemPlayback] or else the one with the
-         * highest resolution that is not above [maxResolution]
+         * Returns the [MediaSourceInfo] that matched the [ItemPlayback] or else the first one
+         * in the server's order that is not above [maxResolution]
          */
         fun chooseSource(
             dto: BaseItemDto,
@@ -120,37 +120,31 @@ class StreamChoiceService
                 ?: chooseSource(dto.mediaSources, maxResolution) // dto.mediaSources?.firstOrNull()
 
         /**
-         * Returns the [MediaSourceInfo] with the highest video resolution that is not above
+         * Returns the first [MediaSourceInfo] in the server's order that is not above
          * [maxResolution]
          *
-         * A source above the cap cannot play as-is: the server has to downscale it, which is a
-         * video re-encode, and with video transcoding disabled it hands out a copy instead. When
-         * every source is above the cap the highest one is still returned rather than none.
+         * The server already orders the sources by its own preference (Jellyfin's
+         * `SortMediaSources`, and Remux's addon order with the item's own source first), so the
+         * first one is the source the server would auto-play rather than a resolution the client
+         * guessed at. A source above the cap cannot play as-is: the server has to downscale it,
+         * which is a video re-encode, and with video transcoding disabled it hands out a copy
+         * instead. When every source is above the cap the server's first choice is kept rather
+         * than none.
          */
         fun chooseSource(
             sources: List<MediaSourceInfo>?,
             maxResolution: MaxResolution = MaxResolution.NO_LIMIT,
         ) = sources?.letNotEmpty { sources ->
-            val withinCap =
-                sources.filter { source ->
-                    maxResolution == MaxResolution.NO_LIMIT ||
-                        (
-                            source.mediaStreams
-                                ?.firstOrNull { it.type == MediaStreamType.VIDEO }
-                                ?.height
-                                ?.let { it <= maxResolution.value }
-                                ?: true
-                        )
-                }
-            val result =
-                withinCap
-                    .ifEmpty { sources }
-                    .maxByOrNull { s ->
-                        s.mediaStreams?.firstOrNull { it.type == MediaStreamType.VIDEO }?.let { video ->
-                            (video.width ?: 0) * (video.height ?: 0)
-                        } ?: 0
-                    }
-            result
+            sources.firstOrNull { source ->
+                maxResolution == MaxResolution.NO_LIMIT ||
+                    (
+                        source.mediaStreams
+                            ?.firstOrNull { it.type == MediaStreamType.VIDEO }
+                            ?.height
+                            ?.let { it <= maxResolution.value }
+                            ?: true
+                    )
+            } ?: sources.first()
         }
 
         /**
