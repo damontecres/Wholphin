@@ -10,7 +10,9 @@ import androidx.room.Ignore
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import com.github.damontecres.wholphin.data.ENC_TOKEN_PREFIX
 import com.github.damontecres.wholphin.data.ZonedDateTimeSerializer
+import com.github.damontecres.wholphin.data.decrypt
 import com.github.damontecres.wholphin.preferences.SubtitleModePreference
 import com.github.damontecres.wholphin.preferences.UserProfileSettings
 import com.github.damontecres.wholphin.services.HomePageSettingsSource
@@ -74,6 +76,15 @@ data class JellyfinUser(
     val hasPin: Boolean get() = pin.isNotNullOrBlank()
 
     val isProtected: Boolean get() = hasPin || requireLogin
+
+    val decryptedAccessToken: String? get() =
+        accessToken?.let {
+            if (it.startsWith(ENC_TOKEN_PREFIX)) {
+                decrypt(it)
+            } else {
+                it
+            }
+        }
 
     override fun toString(): String =
         "JellyfinUser(rowId=$rowId, id=$id, name=$name, serverId=$serverId, lastUsed=$lastUsed, " +

@@ -7,12 +7,14 @@ import androidx.core.content.edit
 import androidx.datastore.core.DataStore
 import androidx.preference.PreferenceManager
 import com.github.damontecres.wholphin.data.CurrentUser
+import com.github.damontecres.wholphin.data.ENC_TOKEN_PREFIX
 import com.github.damontecres.wholphin.data.JellyfinServerDao
 import com.github.damontecres.wholphin.data.MostRecentServerProvider
 import com.github.damontecres.wholphin.data.PlaybackLanguageChoiceDao
 import com.github.damontecres.wholphin.data.RememberedTabDao
 import com.github.damontecres.wholphin.data.SeerrServerDao
 import com.github.damontecres.wholphin.data.SeriesTrackChoiceDao
+import com.github.damontecres.wholphin.data.encrypt
 import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.data.model.RememberedTab
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoice
@@ -35,6 +37,7 @@ import com.github.damontecres.wholphin.preferences.updatePlaybackPreferences
 import com.github.damontecres.wholphin.preferences.updateScreensaverPreferences
 import com.github.damontecres.wholphin.preferences.updateSearchPreferences
 import com.github.damontecres.wholphin.preferences.updateSubtitlePreferences
+import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.preferences.PreferencesViewModel
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings
 import com.github.damontecres.wholphin.ui.preferences.subtitle.shouldEnableSeparateHdrToggle
@@ -503,6 +506,16 @@ class AppUpgradeHandler
                         val stcs = plcs.flatMap(SeriesTrackChoice::from)
                         Timber.i("Migrating %s PLC to %s STC", plcs.size, stcs.size)
                         seriesTrackChoiceDao.save(stcs)
+                    }
+                }
+            }
+
+            // TODO
+            if (previous.isLessThan(Version.fromString("1.2.0-0-g0"))) {
+                serverDao.getServers().flatMap { it.users }.forEach { user ->
+                    if (user.accessToken.isNotNullOrBlank() && !user.accessToken.startsWith(ENC_TOKEN_PREFIX)) {
+                        val newUser = user.copy(accessToken = encrypt(user.accessToken))
+                        serverDao.addOrUpdateUser(newUser)
                     }
                 }
             }
