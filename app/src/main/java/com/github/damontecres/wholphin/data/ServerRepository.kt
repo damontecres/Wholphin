@@ -100,7 +100,7 @@ class ServerRepository
                     throw IllegalStateException("User is not part of the server")
                 }
                 Timber.v("Changing user to ${user.name} on ${server.url}")
-                apiClient.update(baseUrl = server.url, accessToken = user.decryptedAccessToken)
+                apiClient.update(baseUrl = server.url, accessToken = user.accessToken?.decrypted)
                 val userDto by apiClient.userApi.getCurrentUser()
                 val updatedServer =
                     try {
@@ -241,7 +241,7 @@ class ServerRepository
                                 existingUser.copy(
                                     // If the server authenticated via the server, always remove the PIN
                                     pin = null,
-                                    accessToken = encrypt(accessToken),
+                                    accessToken = EncryptedString.of(accessToken),
                                     lastUsed = ZonedDateTime.now(),
                                 )
                             } else {
@@ -250,7 +250,7 @@ class ServerRepository
                                     id = it.id,
                                     name = it.name,
                                     serverId = server.id,
-                                    accessToken = encrypt(accessToken),
+                                    accessToken = EncryptedString.of(accessToken),
                                     lastUsed = ZonedDateTime.now(),
                                 )
                             }

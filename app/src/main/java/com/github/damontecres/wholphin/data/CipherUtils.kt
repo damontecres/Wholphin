@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.data
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import kotlinx.serialization.Serializable
 import timber.log.Timber
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -10,13 +11,16 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlin.io.encoding.Base64
 
-private const val KEY_ALIAS = "ServerRepository"
+private const val KEY_ALIAS = "Wholphin-Default"
 private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
 private const val TRANSFORMATION =
     "${KeyProperties.KEY_ALGORITHM_AES}/${KeyProperties.BLOCK_MODE_GCM}/${KeyProperties.ENCRYPTION_PADDING_NONE}"
 
-const val ENC_TOKEN_PREFIX = "enc$"
+const val ENCRYPTED_PREFIX = "enc$"
 
+/**
+ * Gets or creates the [SecretKey] used in [encrypt] and [decrypt]. This key is created via Android's [KeyStore] and is device-specific.
+ */
 private fun getOrCreateSecretKey(): SecretKey {
     val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER)
     keyStore.load(null)
@@ -45,27 +49,55 @@ private fun getOrCreateSecretKey(): SecretKey {
     return keyGenerator.generateKey()
 }
 
+/**
+ * Encrypt a string. Decrypt with [decrypt]
+ *
+ * The IV is embedded in the string too and it is prefixed with [ENCRYPTED_PREFIX]
+ */
 fun encrypt(text: String): String {
     val cipher = Cipher.getInstance(TRANSFORMATION)
     cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
     val iv = cipher.iv
     val cipherText = cipher.doFinal(text.toByteArray(Charsets.UTF_8))
-    return ENC_TOKEN_PREFIX + Base64.encode(iv) + "$" + Base64.encode(cipherText)
+    return ENCRYPTED_PREFIX + Base64.UrlSafe.encode(iv) + "$" + Base64.UrlSafe.encode(cipherText)
 }
 
+/**
+ * Decrypt a string. Encrypt with [encrypt]
+ */
 fun decrypt(encText: String): String? =
     try {
         val (iv, cipherText) =
             encText
-                .removePrefix(ENC_TOKEN_PREFIX)
+                .removePrefix(ENCRYPTED_PREFIX)
                 .split("$")
-                .map { Base64.decode(it) }
+                .map { Base64.UrlSafe.decode(it) }
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        val params = GCMParameterSpec(iv.size * 8, iv)
+        val params = GCMParameterSpec(128, iv)
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), params)
-
         cipher.doFinal(cipherText).toString(Charsets.UTF_8)
     } catch (ex: Exception) {
         Timber.e(ex, "Error decrypting")
         null
     }
+
+/**
+ * Decrypt the string using [decrypt] only if it starts with the [ENCRYPTED_PREFIX] prefix marking it as an encrypted string.
+ */
+fun decryptIfNeeded(encText: String): String? = if (encText.startsWith(ENCRYPTED_PREFIX)) decrypt(encText) else encText
+
+/**
+ * Encrypt the string using [encrypt] only if it does not start with the [ENCRYPTED_PREFIX] prefix marking it as an encrypted string already.
+ */
+fun encryptIfNeeded(text: String): String = if (!text.startsWith(ENCRYPTED_PREFIX)) encrypt(text) else text
+
+@Serializable
+class EncryptedString private constructor(
+    val encrypted: String,
+) {
+    val decrypted: String? by lazy { encrypted.let(::decrypt) }
+
+    companion object {
+        fun of(text: String): EncryptedString = EncryptedString(encryptIfNeeded(text))
+    }
+}

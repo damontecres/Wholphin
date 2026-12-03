@@ -2,7 +2,6 @@ package com.github.damontecres.wholphin.util
 
 import android.content.Context
 import com.github.damontecres.wholphin.data.MostRecentServer
-import com.github.damontecres.wholphin.data.decrypt
 import com.github.damontecres.wholphin.services.hilt.AppModule
 import com.github.damontecres.wholphin.services.hilt.DeviceModule
 import com.google.auto.service.AutoService
@@ -87,6 +86,6 @@ private fun MostRecentServer.createApi(context: Context): ApiClient? =
                 apiClientFactory = okHttpFactory
                 socketConnectionFactory = okHttpFactory
                 minimumServerVersion = Jellyfin.minimumVersion
-            }.createApi(baseUrl = serverUrl, accessToken = decrypt(accessToken))
+            }.createApi(baseUrl = serverUrl, accessToken = accessToken.decrypted)
         api
     }

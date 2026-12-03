@@ -39,14 +39,14 @@ sealed interface MostRecentServer {
         val serverId: UUID,
         val serverUrl: String,
         val userId: UUID,
-        val accessToken: String,
+        val accessToken: EncryptedString,
     ) : MostRecentServer {
         override fun toString(): String = "ServerAndUser(serverId=$serverId, serverUrl=$serverUrl, userId=$userId)"
     }
 
     companion object {
         fun from(current: CurrentUser?): MostRecentServer =
-            if (current != null && current.user.accessToken.isNotNullOrBlank()) {
+            if (current != null && current.user.accessToken != null) {
                 ServerAndUser(current.server.id, current.server.url, current.user.id, current.user.accessToken)
             } else if (current != null) {
                 Server(current.server.id, current.server.url)
@@ -92,7 +92,7 @@ class MostRecentServerSharedPreferences(
         val userId = prefs.getString(USER_ID_KEY, null)?.toUUIDOrNull()
         val accessToken = prefs.getString(USER_TOKEN_KEY, null)
         return if (serverId != null && serverUrl.isNotNullOrBlank() && userId != null && accessToken.isNotNullOrBlank()) {
-            ServerAndUser(serverId, serverUrl, userId, accessToken)
+            ServerAndUser(serverId, serverUrl, userId, EncryptedString.of(accessToken))
         } else if (serverId != null && serverUrl.isNotNullOrBlank()) {
             Server(serverId, serverUrl)
         } else {
@@ -105,7 +105,7 @@ class MostRecentServerSharedPreferences(
             putString(SERVER_ID_KEY, current.server.id.toServerString())
             putString(SERVER_URL_KEY, current.server.url)
             putString(USER_ID_KEY, current.user.id.toServerString())
-            putString(USER_TOKEN_KEY, current.user.accessToken)
+            putString(USER_TOKEN_KEY, current.user.accessToken?.encrypted)
         }
     }
 

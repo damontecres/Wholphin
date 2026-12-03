@@ -7,14 +7,14 @@ import androidx.core.content.edit
 import androidx.datastore.core.DataStore
 import androidx.preference.PreferenceManager
 import com.github.damontecres.wholphin.data.CurrentUser
-import com.github.damontecres.wholphin.data.ENC_TOKEN_PREFIX
+import com.github.damontecres.wholphin.data.ENCRYPTED_PREFIX
+import com.github.damontecres.wholphin.data.EncryptedString
 import com.github.damontecres.wholphin.data.JellyfinServerDao
 import com.github.damontecres.wholphin.data.MostRecentServerProvider
 import com.github.damontecres.wholphin.data.PlaybackLanguageChoiceDao
 import com.github.damontecres.wholphin.data.RememberedTabDao
 import com.github.damontecres.wholphin.data.SeerrServerDao
 import com.github.damontecres.wholphin.data.SeriesTrackChoiceDao
-import com.github.damontecres.wholphin.data.encrypt
 import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.data.model.RememberedTab
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoice
@@ -37,7 +37,6 @@ import com.github.damontecres.wholphin.preferences.updatePlaybackPreferences
 import com.github.damontecres.wholphin.preferences.updateScreensaverPreferences
 import com.github.damontecres.wholphin.preferences.updateSearchPreferences
 import com.github.damontecres.wholphin.preferences.updateSubtitlePreferences
-import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.preferences.PreferencesViewModel
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings
 import com.github.damontecres.wholphin.ui.preferences.subtitle.shouldEnableSeparateHdrToggle
@@ -513,9 +512,29 @@ class AppUpgradeHandler
             // TODO
             if (previous.isLessThan(Version.fromString("1.2.0-0-g0"))) {
                 serverDao.getServers().flatMap { it.users }.forEach { user ->
-                    if (user.accessToken.isNotNullOrBlank() && !user.accessToken.startsWith(ENC_TOKEN_PREFIX)) {
-                        val newUser = user.copy(accessToken = encrypt(user.accessToken))
-                        serverDao.addOrUpdateUser(newUser)
+                    if (user.accessToken != null && !user.accessToken.encrypted.startsWith(ENCRYPTED_PREFIX)) {
+                        try {
+                            val newUser = user.copy(accessToken = EncryptedString.of(user.accessToken.encrypted))
+                            serverDao.addOrUpdateUser(newUser)
+                        } catch (ex: Exception) {
+                            Timber.e(ex, "Error encrypting for %s", user.id)
+                        }
+                    }
+                }
+                seerrServerDao.getServers().flatMap { it.users }.forEach { user ->
+                    if (user.password?.encrypted?.startsWith(ENCRYPTED_PREFIX) == false ||
+                        user.credential?.decrypted?.startsWith(ENCRYPTED_PREFIX) == false
+                    ) {
+                        try {
+                            val newUser =
+                                user.copy(
+                                    password = user.password?.encrypted?.let(EncryptedString::of),
+                                    credential = user.credential?.encrypted?.let(EncryptedString::of),
+                                )
+                            seerrServerDao.addUser(newUser)
+                        } catch (ex: Exception) {
+                            Timber.e(ex, "Error encrypting for seerr %s", user.jellyfinUserRowId)
+                        }
                     }
                 }
             }
