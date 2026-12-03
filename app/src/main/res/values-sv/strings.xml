@@ -760,4 +760,6 @@
     <string name="managed_by_server">Hanterad av servern</string>
     <string name="error">Fel</string>
     <string name="dolby_vision_invalid">Ogiltig Dolby Vision</string>
+    <string name="direct_play_invalid_dovi">Direct play utanför specifikationen Dolby Vision</string>
+    <string name="direct_play_invalid_dovi_summary">Direktuppspelning av Dolby Vision-filer som markerats som ”DOVIInvalid” av servern, exempelvis pgrofile 8.6</string>
 </resources>
