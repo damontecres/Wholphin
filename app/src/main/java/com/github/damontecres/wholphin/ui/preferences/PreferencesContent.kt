@@ -37,7 +37,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -672,51 +671,21 @@ fun PreferencesContent(
                                 }
 
                                 AppPreference.AvcLevelOverride -> {
-                                    val possibleValues = stringArrayResource(R.array.avc_levels)
-                                    val value = preferences.playbackPreferences.overrides.avcLevel
-                                    val level = remember(value) { AvcLevel.entries.firstOrNull { it.level == value } }
-                                    val selectedIndex =
-                                        remember(value) {
-                                            level?.ordinal ?: viewModel.detectedAvcLevel.ordinal
-                                        }
-                                    val summary =
-                                        remember(value, resources) {
-                                            if (level == viewModel.detectedAvcLevel) {
-                                                resources.getString(R.string.default_track) + " - " + possibleValues[selectedIndex]
-                                            } else {
-                                                possibleValues[selectedIndex]
-                                            }
-                                        }
-
-                                    ChoicePreference(
+                                    ChooseLevelPreference(
                                         title = stringResource(pref.title),
-                                        summary = summary,
-                                        interactionSource = interactionSource,
-                                        possibleValues = possibleValues.toList(),
-                                        selectedIndex = selectedIndex,
-                                        onValueChange = { index ->
-                                            scope.launch(ExceptionHandler()) {
-                                                val newValue = AvcLevel.entries[index]
-                                                preferences =
-                                                    viewModel.preferenceDataStore.updateData { prefs ->
-                                                        prefs.updatePlaybackOverrides {
-                                                            avcLevel = newValue.level
-                                                        }
-                                                    }
-                                            }
-                                        },
-                                        valueDisplay = { index, item ->
-                                            Text(possibleValues[index])
-                                        },
-                                        subtitleDisplay = { index, item ->
-                                            if (index == viewModel.detectedAvcLevel.ordinal) {
-                                                {
-                                                    Text(stringResource(R.string.default_track))
+                                        preferences = preferences,
+                                        possibleValues = R.array.avc_levels,
+                                        entries = AvcLevel.entries,
+                                        detected = viewModel.detectedAvcLevel,
+                                        getter = { it.avcLevel },
+                                        onValueChange = { newValue ->
+                                            viewModel.preferenceDataStore.updateData { prefs ->
+                                                prefs.updatePlaybackOverrides {
+                                                    avcLevel = newValue.level
                                                 }
-                                            } else {
-                                                null
                                             }
                                         },
+                                        interactionSource = interactionSource,
                                         modifier = focusModifier,
                                     )
                                 }
