@@ -357,7 +357,7 @@
     <string name="dolby_digital">DD</string>
     <string name="dolby_digital_plus">DD+</string>
     <string name="dts">DTS</string>
-    <string name="force_dovi_profile_7">直通播放杜比视界 Profile 7</string>
+    <string name="force_dovi_profile_7">直接播放杜比视界 Profile 7</string>
     <string name="force_dovi_profile_7_summary">忽略设备兼容性检查</string>
     <string name="discover">发现</string>
     <string name="request">请求</string>
@@ -737,4 +737,6 @@
     <string name="managed_by_server">由服务器管理</string>
     <string name="error">错误</string>
     <string name="dolby_vision_invalid">杜比视界无效</string>
+    <string name="direct_play_invalid_dovi">直接播放不合规的杜比视界</string>
+    <string name="direct_play_invalid_dovi_summary">直接播放被服务器标记为“DOVIInvalid”的杜比视界文件，例如 pgrofile 8.6</string>
 </resources>
