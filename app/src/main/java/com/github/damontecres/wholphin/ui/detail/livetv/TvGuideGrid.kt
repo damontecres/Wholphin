@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -51,6 +52,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
@@ -68,7 +72,6 @@ import com.github.damontecres.wholphin.ui.components.HeaderUtils
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.data.RowColumn
 import com.github.damontecres.wholphin.ui.launchIO
-import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.rememberPosition
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.LoadingState
@@ -78,8 +81,10 @@ import eu.wewox.programguide.ProgramGuideItem
 import eu.wewox.programguide.rememberSaveableProgramGuideState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import timber.log.Timber
+import java.time.Duration
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -125,6 +130,7 @@ fun TvGuideGrid(
             LaunchedEffect(Unit) {
                 focusRequester.tryRequestFocus()
             }
+            GuideTimeKeeper(onCheckTime = { viewModel.onGuideShown(appResumed = it) })
             var focusedPosition by rememberPosition(0, 0)
             val focusedProgram =
                 remember(focusedPosition, state.programs) {
@@ -190,12 +196,7 @@ fun TvGuideGrid(
                             if (program.isFake) {
                                 val now = LocalDateTime.now()
                                 if (now.isAfter(program.start) && now.isBefore(program.end)) {
-                                    viewModel.navigationManager.navigateTo(
-                                        Destination.Playback(
-                                            itemId = program.channelId,
-                                            positionMs = 0L,
-                                        ),
-                                    )
+                                    viewModel.watchChannel(program.channelId)
                                 } else {
                                     Toast
                                         .makeText(
@@ -214,6 +215,8 @@ fun TvGuideGrid(
                             Modifier
                                 .fillMaxSize()
                                 .background(MaterialTheme.colorScheme.background),
+                        jumpToRow = state.jumpToRow,
+                        onJump = viewModel::onJumpHandled,
                     )
                 }
             }
@@ -227,12 +230,7 @@ fun TvGuideGrid(
                         onDismissRequest.invoke()
                         val channelId = it.data.channelId
                         if (channelId != null) {
-                            viewModel.navigationManager.navigateTo(
-                                Destination.Playback(
-                                    itemId = channelId,
-                                    positionMs = 0L,
-                                ),
-                            )
+                            viewModel.watchChannel(channelId)
                         } else {
                             Toast
                                 .makeText(context, "Program has no channel ID", Toast.LENGTH_LONG)
@@ -280,12 +278,7 @@ fun TvGuideGrid(
                         Icons.Default.PlayArrow,
                         dismissOnClick = true,
                     ) {
-                        viewModel.navigationManager.navigateTo(
-                            Destination.Playback(
-                                itemId = channel.id,
-                                positionMs = 0L,
-                            ),
-                        )
+                        viewModel.watchChannel(channel.id)
                     },
                     DialogItem(
                         text = if (channel.favorite) R.string.remove_favorite else R.string.add_favorite,
@@ -390,6 +383,8 @@ fun TvGuideGridContent(
     onFocus: (RowColumn) -> Unit,
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
+    jumpToRow: Int? = null,
+    onJump: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -469,6 +464,24 @@ fun TvGuideGridContent(
         } catch (ex: Exception) {
             Timber.e(ex, "Couldn't scroll to row %s", row)
         }
+    }
+
+    // When the guide reloads from a later start, keep focus at the same clock time, or now if that has passed
+    var previousGuideStart by remember { mutableStateOf(guideStart) }
+    LaunchedEffect(guideStart) {
+        val previous = previousGuideStart
+        if (previous != guideStart) {
+            previousGuideStart = guideStart
+            val anchor = focus.anchorHours - hoursBetween(previous, guideStart)
+            focus = focus.copy(programStart = null, anchorHours = anchor.coerceAtLeast(nowHours()))
+        }
+    }
+
+    // Go to the current time on a channel. If its programs aren't loaded yet, the program is highlighted once they are
+    LaunchedEffect(jumpToRow) {
+        val row = jumpToRow ?: return@LaunchedEffect
+        if (row in channels.indices) focus = GuideFocus(row, null, nowHours(), false)
+        onJump.invoke()
     }
 
     BackHandler(focus.row > 0) {
@@ -714,6 +727,33 @@ fun TvGuideGridContent(
                     .padding(16.dp)
                     .align(Alignment.BottomEnd),
             )
+        }
+    }
+}
+
+/**
+ * Calls [onCheckTime] when the guide is shown, when the app comes back (eg the TV is turned on), and at each half hour
+ * while the guide is on screen, so the guide keeps up with the current time
+ */
+@Composable
+fun GuideTimeKeeper(
+    onCheckTime: (appResumed: Boolean) -> Unit,
+    now: () -> LocalDateTime = LocalDateTime::now,
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val check by rememberUpdatedState(onCheckTime)
+    LaunchedEffect(lifecycleOwner) {
+        var shown = false
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var appResumed = shown
+            shown = true
+            while (true) {
+                check(appResumed)
+                appResumed = false
+                val time = now()
+                // Just after the next half hour
+                delay(Duration.between(time, time.roundDownToHalfHour().plusMinutes(30)).toMillis() + 1_000)
+            }
         }
     }
 }
