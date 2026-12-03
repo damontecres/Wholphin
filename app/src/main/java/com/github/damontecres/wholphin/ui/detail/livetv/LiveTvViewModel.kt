@@ -31,6 +31,7 @@ import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -43,8 +44,10 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.liveTvApi
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -433,6 +436,10 @@ class LiveTvViewModel
             }
         }
 
+        // The last channel row focused in the guide. Set on the main thread, read in the background
+        @Volatile
+        private var lastFocusedRow = 0
+
         fun fetchProgramForDialog(programId: UUID) {
             _programDialogState.update { it.copy(loading = DataLoadingState.Loading) }
             viewModelScope.launchDefault {
@@ -496,6 +503,7 @@ class LiveTvViewModel
          * This determines if more programs/channels should be fetched based on the current position
          */
         fun onFocusChannel(position: RowColumn) {
+            lastFocusedRow = position.row
             val state = state.value
             val channels = state.channels
             val fetchedRange = state.programs.range
@@ -527,12 +535,18 @@ class LiveTvViewModel
             // If current channel  is not within +/- range
             // And the potential new fetch range is not wholly within the current (eg not near the top or bottom)
             // Fetch new data
-            if (position.row !in testRange && !newFetchRange.within(fetchedRange)) {
+            // Or if the channel isn't loaded, eg Back went to the top after scrolling far down
+            if (position.row !in fetchedRange || (position.row !in testRange && !newFetchRange.within(fetchedRange))) {
                 Timber.v("Loading more programs for channels $newFetchRange")
                 focusLoadingJob?.cancel()
                 focusLoadingJob =
                     viewModelScope.launchIO {
                         refreshPrograms(channels, newFetchRange)
+                        // Focus may have moved somewhere this didn't load, eg Back to the top. On the main thread, where
+                        // focus changes, so a newer one isn't overwritten. Not after an error, which would repeat.
+                        if (isActive && this@LiveTvViewModel.state.value.loading is LoadingState.Success) {
+                            withContext(WholphinDispatchers.Main) { onFocusChannel(RowColumn(lastFocusedRow, 0)) }
+                        }
                     }
             }
         }
