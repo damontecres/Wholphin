@@ -18,6 +18,11 @@ import com.github.damontecres.wholphin.util.profile.ProfileLevel
 import kotlinx.coroutines.launch
 import kotlin.enums.EnumEntries
 
+/**
+ * Choose the level for AVC or HEVC
+ *
+ * This works similarly to a [ChoicePreference] but has a few UI specific changes
+ */
 @Composable
 fun <E> ChooseLevelPreference(
     title: String,

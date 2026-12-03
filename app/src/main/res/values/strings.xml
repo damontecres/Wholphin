@@ -1019,6 +1019,6 @@
         <item>@string/level_6_1</item>
         <item>@string/level_6_2</item>
     </string-array>
-    <string name="avc_level">AVC/H.264 Level</string>
-    <string name="hevc_level">HEVC/H.265 Level</string>
+    <string name="avc_level">AVC / H.264 Level</string>
+    <string name="hevc_level">HEVC / H.265 Level</string>
 </resources>

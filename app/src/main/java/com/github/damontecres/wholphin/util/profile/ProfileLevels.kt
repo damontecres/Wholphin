@@ -27,9 +27,18 @@ enum class HevcLevel(
     LEVEL_6_2(62),
     ;
 
+    /**
+     * The profile's level as an integer as reported by ffprobe, aka decimal*30 4.1->123
+     */
     override val level: Int = _level * 3
 }
 
+/**
+ * Marker interface for [AvcLevel] & [HevcLevel] to return the level as an integer
+ */
 interface ProfileLevel {
+    /**
+     * The profile's level as an integer as reported by ffprobe
+     */
     val level: Int
 }
