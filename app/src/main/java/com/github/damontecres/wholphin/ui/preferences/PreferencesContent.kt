@@ -63,6 +63,7 @@ import com.github.damontecres.wholphin.preferences.basicPreferences
 import com.github.damontecres.wholphin.preferences.experimentalPreferences
 import com.github.damontecres.wholphin.preferences.lazyListWrapScrolling
 import com.github.damontecres.wholphin.preferences.screensaverPreferences
+import com.github.damontecres.wholphin.preferences.updatePlaybackOverrides
 import com.github.damontecres.wholphin.preferences.updatePlaybackPreferences
 import com.github.damontecres.wholphin.services.Release
 import com.github.damontecres.wholphin.services.SeerrConnectionStatus
@@ -88,6 +89,8 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.profile.AvcLevel
+import com.github.damontecres.wholphin.util.profile.HevcLevel
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.util.Locale
@@ -665,6 +668,46 @@ fun PreferencesContent(
                                             },
                                         )
                                     }
+                                }
+
+                                AppPreference.AvcLevelOverride -> {
+                                    ChooseLevelPreference(
+                                        title = stringResource(pref.title),
+                                        preferences = preferences,
+                                        possibleValues = R.array.avc_levels,
+                                        entries = AvcLevel.entries,
+                                        detected = viewModel.detectedAvcLevel,
+                                        getter = { it.avcLevel },
+                                        onValueChange = { newValue ->
+                                            viewModel.preferenceDataStore.updateData { prefs ->
+                                                prefs.updatePlaybackOverrides {
+                                                    avcLevel = newValue.level
+                                                }
+                                            }
+                                        },
+                                        interactionSource = interactionSource,
+                                        modifier = focusModifier,
+                                    )
+                                }
+
+                                AppPreference.HevcLevelOverride -> {
+                                    ChooseLevelPreference(
+                                        title = stringResource(pref.title),
+                                        preferences = preferences,
+                                        possibleValues = R.array.hevc_levels,
+                                        entries = HevcLevel.entries,
+                                        detected = viewModel.detectedHevcLevel,
+                                        getter = { it.hevcLevel },
+                                        onValueChange = { newValue ->
+                                            viewModel.preferenceDataStore.updateData { prefs ->
+                                                prefs.updatePlaybackOverrides {
+                                                    hevcLevel = newValue.level
+                                                }
+                                            }
+                                        },
+                                        interactionSource = interactionSource,
+                                        modifier = focusModifier,
+                                    )
                                 }
 
                                 else -> {

@@ -63,6 +63,8 @@ message PlaybackOverrides{
   HdrOverrideMode dovi_profile_8_override = 12;
   HdrOverrideMode hdr10_override = 13;
   HdrOverrideMode hdr10_plus_override = 14;
+  int32 avc_level = 15;
+  int32 hevc_level = 16;
 }
 
 message PlaybackPreferences {
@@ -270,6 +272,7 @@ message ExperimentalPreferences {
   bool disable_audio_offload = 4;
   bool prefer_dolby_vision_over_hdr10_plus = 5;
   bool convert_dolby_vision_profile_7 = 6;
+  bool direct_play_invalid_dolby_vision = 7;
 }
 
 message AppPreferences {

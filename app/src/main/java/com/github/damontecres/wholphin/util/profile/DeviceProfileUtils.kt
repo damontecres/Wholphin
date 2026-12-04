@@ -5,6 +5,8 @@ package com.github.damontecres.wholphin.util.profile
 import android.media.MediaCodecInfo
 import android.util.Size
 import androidx.media3.common.MimeTypes
+import com.github.damontecres.wholphin.preferences.AssPlaybackMode
+import com.github.damontecres.wholphin.preferences.PlaybackOverrides
 import com.github.damontecres.wholphin.util.profile.KnownDefects.supportsHi10P52
 import org.jellyfin.sdk.model.api.CodecType
 import org.jellyfin.sdk.model.api.DlnaProfileType
@@ -14,6 +16,7 @@ import org.jellyfin.sdk.model.api.ProfileConditionValue
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
 import org.jellyfin.sdk.model.deviceprofile.DeviceProfileBuilder
 import org.jellyfin.sdk.model.deviceprofile.buildDeviceProfile
+import kotlin.enums.EnumEntries
 
 private val downmixSupportedAudioCodecs =
     arrayOf(
@@ -66,17 +69,20 @@ private fun Size.min(min: Int) = if (min > 0 && height > min) Size(width, min) e
 fun createDeviceProfile(
     mediaTest: MediaCodecCapabilitiesTest,
     maxBitrate: Int,
-    isAC3Enabled: Boolean,
-    downMixAudio: Boolean,
-    assDirectPlay: Boolean,
-    pgsDirectPlay: Boolean,
-    decodeAv1: Boolean,
+    overrides: PlaybackOverrides,
     jellyfinTenEleven: Boolean,
     preferAc3ForSurround: Boolean,
     forceEnabledHdr: Set<String>,
     forceDisabledHdr: Set<String>,
-    maxResolution: Int,
+    directPlayInvalidDolbyVision: Boolean,
 ) = buildDeviceProfile {
+    val isAC3Enabled = overrides.ac3Supported
+    val downMixAudio = overrides.downmixStereo
+    val assDirectPlay = overrides.assPlaybackMode != AssPlaybackMode.ASS_TRANSCODE
+    val pgsDirectPlay = overrides.directPlayPgs
+    val decodeAv1 = overrides.decodeAv1
+    val maxResolution = overrides.maxResolution
+
     val allowedAudioCodecs =
         when {
             downMixAudio -> {
@@ -96,17 +102,21 @@ fun createDeviceProfile(
 
     val supportsHevc = mediaTest.supportsHevc()
     val supportsHevcMain10 = mediaTest.supportsHevcMain10()
-    val hevcMainLevel = mediaTest.getHevcMainLevel()
-    val hevcMain10Level = mediaTest.getHevcMain10Level()
+    val hevcLevelOverride = level(HevcLevel.entries, overrides.hevcLevel)
+    val hevcMainLevel = hevcLevelOverride ?: mediaTest.getHevcMainLevel()
+    val hevcMain10Level = hevcLevelOverride ?: mediaTest.getHevcMain10Level()
+
     val supportsAVC = mediaTest.supportsAVC()
     val supportsAVCHigh10 = mediaTest.supportsAVCHigh10() || supportsHi10P52
-    val avcMainLevel = mediaTest.getAVCMainLevel()
+    val avcLevelOverride = level(AvcLevel.entries, overrides.avcLevel)
+    val avcMainLevel = avcLevelOverride ?: mediaTest.getAVCMainLevel()
     val avcHigh10Level =
-        if (supportsHi10P52) {
-            MediaCodecInfo.CodecProfileLevel.AVCLevel52
-        } else {
-            mediaTest.getAVCHigh10Level()
-        }
+        avcLevelOverride
+            ?: if (supportsHi10P52) {
+                MediaCodecInfo.CodecProfileLevel.AVCLevel52
+            } else {
+                mediaTest.getAVCHigh10Level()
+            }
     val supportsAV1 = mediaTest.supportsAV1()
     val supportsAV1Main10 = mediaTest.supportsAV1Main10()
     val supportsVC1 = mediaTest.supportsVc1()
@@ -469,7 +479,9 @@ fun createDeviceProfile(
 
     val unsupportedRangeTypesAv1 =
         buildSet {
-            if (jellyfinTenEleven) add(WholphinVideoRangeType.DOVI_INVALID.serialName)
+            if (jellyfinTenEleven && !(directPlayInvalidDolbyVision && supportsAV1DolbyVision)) {
+                add(WholphinVideoRangeType.DOVI_INVALID.serialName)
+            }
 
             if (!decodeAv1) {
                 if (!supportsAV1DolbyVision) {
@@ -488,7 +500,9 @@ fun createDeviceProfile(
 
     val unsupportedRangeTypesHevc =
         buildSet {
-            if (jellyfinTenEleven) add(WholphinVideoRangeType.DOVI_INVALID.serialName)
+            if (jellyfinTenEleven && !(directPlayInvalidDolbyVision && supportsHevcDolbyVision)) {
+                add(WholphinVideoRangeType.DOVI_INVALID.serialName)
+            }
 
             if (!supportsHevcDolbyVisionEL) {
                 if (jellyfinTenEleven) {
@@ -628,3 +642,8 @@ fun DeviceProfileBuilder.subtitleProfile(
     if (hls) subtitleProfile(format, SubtitleDeliveryMethod.HLS)
     if (encode) subtitleProfile(format, SubtitleDeliveryMethod.ENCODE)
 }
+
+private fun <E> level(
+    entries: EnumEntries<E>,
+    level: Int,
+): Int? where E : Enum<E>, E : ProfileLevel = entries.firstOrNull { it.level == level }?.level
