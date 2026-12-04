@@ -59,9 +59,6 @@ kotlin {
         languageVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_4
         jvmTarget = JvmTarget.JVM_11
         javaParameters = true
-
-        // Workaround for https://github.com/google/ksp/issues/2964
-        moduleName = "${project.group}_${project.name}"
     }
 }
 
