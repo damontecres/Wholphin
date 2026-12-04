@@ -234,9 +234,9 @@ message CardInterfacePreferences {
 
 enum WatchedIndicatorType {
   MOVIE = 0;
-  TV_SHOW = 1;
+  EPISODE = 1;
   TV_SEASON = 2;
-  EPISODE = 3;
+  TV_SHOW = 3;
   COLLECTION = 4;
   PLAYLIST = 5;
   // Gap to add more later
