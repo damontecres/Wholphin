@@ -7,8 +7,6 @@ import androidx.core.content.edit
 import androidx.datastore.core.DataStore
 import androidx.preference.PreferenceManager
 import com.github.damontecres.wholphin.data.CurrentUser
-import com.github.damontecres.wholphin.data.ENCRYPTED_PREFIX
-import com.github.damontecres.wholphin.data.EncryptedString
 import com.github.damontecres.wholphin.data.JellyfinServerDao
 import com.github.damontecres.wholphin.data.MostRecentServerProvider
 import com.github.damontecres.wholphin.data.PlaybackLanguageChoiceDao
@@ -509,32 +507,21 @@ class AppUpgradeHandler
                 }
             }
 
-            // TODO
+            // TODO update version
             if (previous.isLessThan(Version.fromString("1.2.0-0-g0"))) {
+                // Force a re-save of all users so that the DB contains the encrypted strings
                 serverDao.getServers().flatMap { it.users }.forEach { user ->
-                    if (user.accessToken != null && !user.accessToken.encrypted.startsWith(ENCRYPTED_PREFIX)) {
-                        try {
-                            val newUser = user.copy(accessToken = EncryptedString.of(user.accessToken.encrypted))
-                            serverDao.addOrUpdateUser(newUser)
-                        } catch (ex: Exception) {
-                            Timber.e(ex, "Error encrypting for %s", user.id)
-                        }
+                    try {
+                        serverDao.addOrUpdateUser(user)
+                    } catch (ex: Exception) {
+                        Timber.e(ex, "Error saving %s", user.id)
                     }
                 }
                 seerrServerDao.getServers().flatMap { it.users }.forEach { user ->
-                    if (user.password?.encrypted?.startsWith(ENCRYPTED_PREFIX) == false ||
-                        user.credential?.decrypted?.startsWith(ENCRYPTED_PREFIX) == false
-                    ) {
-                        try {
-                            val newUser =
-                                user.copy(
-                                    password = user.password?.encrypted?.let(EncryptedString::of),
-                                    credential = user.credential?.encrypted?.let(EncryptedString::of),
-                                )
-                            seerrServerDao.addUser(newUser)
-                        } catch (ex: Exception) {
-                            Timber.e(ex, "Error encrypting for seerr %s", user.jellyfinUserRowId)
-                        }
+                    try {
+                        seerrServerDao.addUser(user)
+                    } catch (ex: Exception) {
+                        Timber.e(ex, "Error saving seerr %s", user.jellyfinUserRowId)
                     }
                 }
             }

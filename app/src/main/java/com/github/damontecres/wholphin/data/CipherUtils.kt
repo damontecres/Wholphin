@@ -64,6 +64,8 @@ fun encrypt(text: String): String {
 
 /**
  * Decrypt a string. Encrypt with [encrypt]
+ *
+ * @return the decrypted string or null if it could not be decrypted
  */
 fun decrypt(encText: String): String? =
     try {
@@ -95,7 +97,7 @@ fun encryptIfNeeded(text: String): String = if (!text.startsWith(ENCRYPTED_PREFI
 class EncryptedString private constructor(
     val encrypted: String,
 ) {
-    val decrypted: String? by lazy { encrypted.let(::decrypt) }
+    val decrypted: String? by lazy { decrypt(encrypted) }
 
     companion object {
         fun of(text: String): EncryptedString = EncryptedString(encryptIfNeeded(text))
