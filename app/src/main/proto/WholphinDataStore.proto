@@ -63,6 +63,8 @@ message PlaybackOverrides{
   HdrOverrideMode dovi_profile_8_override = 12;
   HdrOverrideMode hdr10_override = 13;
   HdrOverrideMode hdr10_plus_override = 14;
+  int32 avc_level = 15;
+  int32 hevc_level = 16;
 }
 
 message PlaybackPreferences {
