@@ -1603,6 +1603,28 @@ class PlaybackViewModel
             format: Format,
             decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
+            if (::preferences.isInitialized && format.sampleMimeType == MimeTypes.VIDEO_MPEG2 &&
+                format.frameRate == 24_000f / 1001 &&
+                preferences.appPreferences.playbackPreferences.refreshRateSwitching
+            ) {
+                val playback = state.value.currentPlayback
+                val stream = playback?.mediaSourceInfo?.mediaStreams?.firstOrNull { it.type == MediaStreamType.VIDEO }
+                if (playback?.playMethod == PlayMethod.DIRECT_PLAY && stream != null) {
+                    viewModelScope.launch {
+                        if (state.value.currentPlayback
+                                ?.mediaSourceInfo
+                                ?.id == playback.mediaSourceInfo.id
+                        ) {
+                            refreshRateService.changeRefreshRate(
+                                stream = stream.copy(realFrameRate = format.frameRate),
+                                switchRefreshRate = true,
+                                switchResolution = preferences.appPreferences.playbackPreferences.resolutionSwitching,
+                            )
+                        }
+                    }
+                }
+            }
+
             decoderReuseEvaluation?.let { decoder ->
                 if (decoder.result != DecoderReuseEvaluation.REUSE_RESULT_NO) {
                     Timber.d("onVideoInputFormatChanged: decoder=${decoder.decoderName}")
