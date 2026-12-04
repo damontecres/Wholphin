@@ -55,6 +55,7 @@ espressoCore = "3.7.0"
 material = "1.14.0"
 
 compileSdk = "37"
+compileSdkMinor = "1"
 targetSdk = "37"
 minSdk = "24"
 
