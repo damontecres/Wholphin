@@ -1021,4 +1021,9 @@
     </string-array>
     <string name="avc_level">AVC / H.264 Level</string>
     <string name="hevc_level">HEVC / H.265 Level</string>
+    <plurals name="filters">
+        <item quantity="zero">%1$d Filters</item>
+        <item quantity="one">%1$d Filter</item>
+        <item quantity="other">%1$d Filters</item>
+    </plurals>
 </resources>
