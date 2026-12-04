@@ -509,8 +509,7 @@ class AppUpgradeHandler
                 }
             }
 
-            if (previous.isEqualOrBefore(Version.fromString("1.2.0-0-g0"))) {
-                // directPlayDolbyVisionEL was replaced by doviProfile7Override; carry the setting forward
+            if (previous.isEqualOrBefore(Version.fromString("1.1.2-23-g0"))) {
                 appPreferences.updateData {
                     it.updateInterfacePreferences {
                         cardInterfacePreferences =
