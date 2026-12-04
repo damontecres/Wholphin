@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.ui.detail.livetv
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,7 @@ fun Program(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource? = null,
 ) {
     val startedBeforeGuide = program.start.isBefore(guideStart)
     val shape =
@@ -75,6 +77,7 @@ fun Program(
                 focusedContainerColor = MaterialTheme.colorScheme.inverseSurface,
                 focusedContentColor = MaterialTheme.colorScheme.inverseOnSurface,
             ),
+        interactionSource = interactionSource,
         modifier =
             modifier
                 .padding(2.dp)
@@ -148,6 +151,7 @@ fun Channel(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource? = null,
 ) {
     Surface(
         onClick = onClick,
@@ -159,6 +163,7 @@ fun Channel(
                 containerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp),
                 focusedContainerColor = MaterialTheme.colorScheme.inverseSurface,
             ),
+        interactionSource = interactionSource,
         modifier =
             modifier
                 .background(MaterialTheme.colorScheme.background)
