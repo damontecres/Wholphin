@@ -509,7 +509,7 @@ class AppUpgradeHandler
                 }
             }
 
-            if (previous.isEqualOrBefore(Version.fromString("1.1.2-22-g0"))) {
+            if (previous.isEqualOrBefore(Version.fromString("1.1.2-23-g0"))) {
                 appPreferences.updateData {
                     it.updateInterfacePreferences {
                         cardInterfacePreferences =
