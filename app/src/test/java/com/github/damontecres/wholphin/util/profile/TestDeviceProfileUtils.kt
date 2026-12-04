@@ -1,5 +1,7 @@
 package com.github.damontecres.wholphin.util.profile
 
+import com.github.damontecres.wholphin.preferences.AssPlaybackMode
+import com.github.damontecres.wholphin.preferences.PlaybackOverrides
 import io.mockk.every
 import io.mockk.mockk
 import org.jellyfin.sdk.model.api.CodecType
@@ -40,17 +42,22 @@ class TestDeviceProfileUtils {
         createDeviceProfile(
             mediaTest = mediaTest,
             maxBitrate = 100_000_000,
-            isAC3Enabled = true,
-            downMixAudio = false,
-            assDirectPlay = true,
-            pgsDirectPlay = true,
-            decodeAv1 = decodeAv1,
+            overrides =
+                PlaybackOverrides
+                    .newBuilder()
+                    .apply {
+                        ac3Supported = true
+                        downmixStereo = false
+                        assPlaybackMode = AssPlaybackMode.ASS_LIBASS
+                        directPlayPgs = true
+                        this.decodeAv1 = decodeAv1
+                        maxResolution = 0
+                    }.build(),
             jellyfinTenEleven = jellyfinTenEleven,
             preferAc3ForSurround = false,
             forceEnabledHdr = forceEnabledHdr,
             forceDisabledHdr = forceDisabledHdr,
             directPlayInvalidDolbyVision = directPlayInvalidDolbyVision,
-            maxResolution = 0,
         )
 
     @Test
