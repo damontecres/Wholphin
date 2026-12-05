@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -78,6 +79,7 @@ import com.github.damontecres.wholphin.services.NavDrawerService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SetupDestination
 import com.github.damontecres.wholphin.services.SetupNavigationManager
+import com.github.damontecres.wholphin.services.syncplay.SyncPlayManager
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.components.TimeDisplay
 import com.github.damontecres.wholphin.ui.enableMarquee
@@ -91,11 +93,15 @@ import com.github.damontecres.wholphin.ui.toServerString
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.sdk.model.api.GroupInfoDto
 import timber.log.Timber
 import java.util.UUID
 import javax.inject.Inject
@@ -110,8 +116,19 @@ class NavDrawerViewModel
         val setupNavigationManager: SetupNavigationManager,
         val backdropService: BackdropService,
         private val musicService: MusicService,
+        private val syncPlayManager: SyncPlayManager,
     ) : ViewModel() {
         val serviceState = navDrawerService.state
+
+        /**
+         * Whether the SyncPlay page is available (enabled in the settings and the server supports it)
+         */
+        val syncPlayEnabled: StateFlow<Boolean> =
+            combine(syncPlayManager.isFeatureEnabled, syncPlayManager.isServerSupported) { enabled, supported ->
+                enabled && supported
+            }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+        val syncPlayGroup: StateFlow<GroupInfoDto?> = syncPlayManager.groupInfo
 
         private val _state = MutableStateFlow(NavDrawerState())
         val state: StateFlow<NavDrawerState> = _state
@@ -380,6 +397,27 @@ fun NavDrawer(
                                         selectedIndex == NOW_PLAYING_INDEX,
                                         Modifier.focusRequester(focusRequester),
                                     ),
+                        )
+                    }
+                    val syncPlayEnabled by viewModel.syncPlayEnabled.collectAsState()
+                    val syncPlayGroup by viewModel.syncPlayGroup.collectAsState()
+                    AnimatedVisibility(
+                        visible = syncPlayEnabled,
+                        enter = expandVertically(expandFrom = Alignment.Top),
+                        exit = shrinkVertically(shrinkTowards = Alignment.Top),
+                    ) {
+                        val interactionSource = remember { MutableInteractionSource() }
+                        IconNavItem(
+                            text = stringResource(R.string.syncplay),
+                            subtext = syncPlayGroup?.groupName,
+                            icon = Icons.Default.Person,
+                            selected = false,
+                            drawerOpen = isOpen,
+                            interactionSource = interactionSource,
+                            onClick = {
+                                viewModel.navigationManager.navigateTo(Destination.SyncPlay)
+                            },
+                            modifier = Modifier,
                         )
                     }
                     LazyColumn(

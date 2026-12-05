@@ -51,6 +51,7 @@ import com.github.damontecres.wholphin.ui.preferences.user.UserProfilePreference
 import com.github.damontecres.wholphin.ui.search.SearchPage
 import com.github.damontecres.wholphin.ui.setup.InstallUpdatePage
 import com.github.damontecres.wholphin.ui.slideshow.SlideshowPage
+import com.github.damontecres.wholphin.ui.syncplay.SyncPlayPage
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
 import timber.log.Timber
@@ -352,6 +353,10 @@ fun DestinationContent(
 
         Destination.NowPlaying -> {
             NowPlayingPage(modifier)
+        }
+
+        Destination.SyncPlay -> {
+            SyncPlayPage(modifier)
         }
 
         Destination.UpdateApp -> {

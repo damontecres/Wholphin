@@ -190,6 +190,7 @@ class AppPreferencesSerializer
                                     ExperimentalPreference.ConvertDolbyVisionProfile7.defaultValue
                                 directPlayInvalidDolbyVision =
                                     ExperimentalPreference.DirectPlayInvalidDolbyVision.defaultValue
+                                syncPlayEnabled = ExperimentalPreference.SyncPlay.defaultValue
                             }.build()
                 }.build()
 

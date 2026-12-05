@@ -35,6 +35,7 @@ class PlaybackKeyHandler(
     private val dpadSeekMode: DpadSeekMode,
     private val onSeekToNext: () -> Unit,
     private val onPSeekToPrevious: () -> Unit,
+    private val onPlayPause: (() -> Unit)? = null,
 ) {
     private var leftHandledByRepeat = false
     private var rightHandledByRepeat = false
@@ -62,7 +63,7 @@ class PlaybackKeyHandler(
                     clearSkipIndicator.invoke()
                 } else if (oneClickPause && isEnterKey(it)) {
                     val wasPlaying = player.isPlaying
-                    Util.handlePlayPauseButtonAction(player)
+                    onPlayPause?.invoke() ?: Util.handlePlayPauseButtonAction(player)
                     if (!wasPlaying) {
                         skipBackOnResume?.let {
                             player.seekBack(it)

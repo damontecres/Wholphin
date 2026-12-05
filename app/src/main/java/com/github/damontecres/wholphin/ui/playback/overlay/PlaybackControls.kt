@@ -152,6 +152,7 @@ fun PlaybackControls(
     modifier: Modifier = Modifier,
     initialFocusRequester: FocusRequester = remember { FocusRequester() },
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    onPlayPause: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
 
@@ -210,6 +211,7 @@ fun PlaybackControls(
                 seekForward = seekForward,
                 skipBackOnResume = skipBackOnResume,
                 modifier = Modifier.align(Alignment.Center),
+                onPlayPause = onPlayPause,
             )
 
             Row(
@@ -405,6 +407,7 @@ fun PlaybackButtons(
     skipBackOnResume: Duration?,
     seekForward: Duration,
     modifier: Modifier = Modifier,
+    onPlayPause: (() -> Unit)? = null,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
@@ -433,14 +436,17 @@ fun PlaybackButtons(
                 iconRes = if (showPlay) R.drawable.baseline_play_arrow_24 else R.drawable.baseline_pause_24,
                 onClick = {
                     onControllerInteraction.invoke()
-                    if (showPlay) {
-                        player.play()
-                        skipBackOnResume?.let {
-                            player.seekBack(it)
+                    onPlayPause?.invoke()
+                        ?: run {
+                            if (showPlay) {
+                                player.play()
+                                skipBackOnResume?.let {
+                                    player.seekBack(it)
+                                }
+                            } else {
+                                player.pause()
+                            }
                         }
-                    } else {
-                        player.pause()
-                    }
                 },
                 onControllerInteraction = onControllerInteraction,
             )
