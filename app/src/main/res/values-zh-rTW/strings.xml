@@ -737,4 +737,29 @@
     <string name="error">錯誤</string>
     <string name="managed_by_server">由伺服器管理</string>
     <string name="dolby_vision_invalid">無效的杜比視界</string>
+    <string name="season_number_short">第%1$d季</string>
+    <string name="direct_play_invalid_dovi">直接播放不符合規格的杜比視界</string>
+    <string name="direct_play_invalid_dovi_summary">直接播放伺服器標記為\"DOVIInvalid\"的杜比視界檔案，例如 Profile 8.6</string>
+    <string name="watch_indicator">已觀看標記</string>
+    <string name="watch_progress">觀看進度</string>
+    <string name="unwatched_count">未觀看數</string>
+    <string name="card_customization">自訂媒體卡片</string>
+    <string name="episode_number_text">集數</string>
+    <string name="season_number_text">季別</string>
+    <string name="versions_title">版本</string>
+    <string name="unwatched">未觀看</string>
+    <string name="level_4_0">4.0</string>
+    <string name="level_4_1">4.1</string>
+    <string name="level_4_2">4.2</string>
+    <string name="level_5_0">5.0</string>
+    <string name="level_5_1">5.1</string>
+    <string name="level_5_2">5.2</string>
+    <string name="level_6_0">6.0</string>
+    <string name="level_6_1">6.1</string>
+    <string name="level_6_2">6.2</string>
+    <plurals name="filters">
+        <item quantity="other">%1$d 篩選</item>
+    </plurals>
+    <string name="avc_level">AVC / H.264 等級</string>
+    <string name="hevc_level">HEVC / H.265 等級</string>
 </resources>
