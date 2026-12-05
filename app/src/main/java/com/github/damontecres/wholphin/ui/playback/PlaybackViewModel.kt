@@ -494,7 +494,11 @@ class PlaybackViewModel
                     }
                 val mediaSource =
                     if (!isLiveTv) {
-                        streamChoiceService.chooseSource(base, itemPlayback)
+                        streamChoiceService.chooseSource(
+                            base,
+                            itemPlayback,
+                            AppPreference.MaxResolutionPref.getter(preferences.appPreferences),
+                        )
                     } else {
                         null
                     }
