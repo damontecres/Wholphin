@@ -208,12 +208,16 @@ class SyncPlayManagerTest {
         testScheduler.runCurrent()
     }
 
-    private suspend fun TestScope.setState(manager: SyncPlayManager, state: GroupStateType) {
+    private suspend fun TestScope.setState(
+        manager: SyncPlayManager,
+        state: GroupStateType,
+        reason: PlaybackRequestType = PlaybackRequestType.PLAY,
+    ) {
         groupUpdateFlow.emit(
             groupMessage(
                 SyncPlayStateUpdate(
                     groupId = groupId,
-                    data = GroupStateUpdate(state = state, reason = PlaybackRequestType.PLAY),
+                    data = GroupStateUpdate(state = state, reason = reason),
                 )
             )
         )
@@ -1149,5 +1153,149 @@ class SyncPlayManagerTest {
             manager.onPlaybackStateReady()
             testScheduler.runCurrent()
             coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+        }
+
+    @Test
+    fun `Ready is re-reported when the server starts a new waiting phase`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The group is waiting on a seek, and the player is seeking
+            emitCommand(
+                SendCommandType.SEEK,
+                positionTicks = 60_000L.millisToTicks(),
+                whenMillis = System.currentTimeMillis() - 100,
+            )
+            coVerify(exactly = 1) { mockController.seek(60_000L) }
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+
+            // The server re-sends the waiting state after another client's report; the
+            // seek is still in flight, so nothing is reported yet
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.READY)
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The seek settles and the client reports ready for the seek phase
+            manager.onPlaybackStateReady()
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The user then asks the (paused) group to resume; the server starts a new
+            // waiting phase. The ready report sent for the seek phase doesn't count, so
+            // the client must report again or the group stays waiting on it
+            manager.requestUnpause()
+            testScheduler.runCurrent()
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.UNPAUSE)
+
+            coVerify(exactly = 3) { mockSyncPlayApi.syncPlayReady(any()) }
+        }
+
+    @Test
+    fun `Repeated waiting updates with the same reason do not re-report ready`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The group is waiting on another client's seek and this client is in
+            // position, so it reports ready
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The server re-sends the waiting state for the same phase (e.g. after
+            // another client's report); this client already reported for this phase, so
+            // it must not report again
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+        }
+
+    @Test
+    fun `Seek request suppresses the ready report until the seek command is applied`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The user requests a seek; the waiting state update travels in the same
+            // websocket burst as the seek command and can be processed first
+            manager.requestSeek(60_000L)
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) {
+                mockSyncPlayApi.syncPlaySeek(SeekRequestDto(positionTicks = 60_000L.millisToTicks()))
+            }
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.READY)
+
+            // No ready report for the stale position before the command is applied
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The seek command arrives and the player seeks
+            emitCommand(SendCommandType.SEEK, positionTicks = 60_000L.millisToTicks())
+            coVerify(exactly = 1) { mockController.seek(60_000L) }
+
+            // The seek settles and the client reports ready at the new position
+            manager.onPlaybackStateReady()
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+        }
+
+    @Test
+    fun `Lost seek command reports ready via the fallback`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The user requests a seek and the waiting state arrives, but the seek
+            // command is lost in transit
+            manager.requestSeek(60_000L)
+            testScheduler.runCurrent()
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The fallback (5s) reports the current position so the server can correct
+            // the client with a targeted seek instead of waiting for the timeout
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+        }
+
+    @Test
+    fun `Lost pause command pauses the player via self-heal`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The group is playing and this client is playing in sync
+            setState(manager, GroupStateType.PLAYING)
+            emitCommand(SendCommandType.UNPAUSE, positionTicks = 1_000L.millisToTicks())
+            Assert.assertTrue(mockControllerIsPlaying)
+
+            // Another client pauses; the pause command and the paused state update travel
+            // in the same burst and the command is lost, so only the state update is
+            // processed and the player keeps playing
+            setState(manager, GroupStateType.PAUSED, reason = PlaybackRequestType.PAUSE)
+            Assert.assertEquals(GroupStateType.PAUSED, manager.groupState.value)
+            coVerify(exactly = 1) { mockController.pause() }
+
+            // The self-heal pauses the player on the next sync poll
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockController.pause() }
         }
 }

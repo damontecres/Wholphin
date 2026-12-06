@@ -42,6 +42,7 @@ import org.jellyfin.sdk.model.api.JoinGroupRequestDto
 import org.jellyfin.sdk.model.api.NextItemRequestDto
 import org.jellyfin.sdk.model.api.NewGroupRequestDto
 import org.jellyfin.sdk.model.api.PingRequestDto
+import org.jellyfin.sdk.model.api.PlaybackRequestType
 import org.jellyfin.sdk.model.api.PlayQueueUpdate
 import org.jellyfin.sdk.model.api.PlayQueueUpdateReason
 import org.jellyfin.sdk.model.api.PlayRequestDto
@@ -220,7 +221,9 @@ class SyncPlayManager
         @Volatile
         private var readySent = false
 
-        // Waiting for the player to report ready after a seek command
+        // Waiting for the player to report ready after a seek. Set when this client requests
+        // a seek (so no ready report is sent for the stale position before the seek command
+        // is applied) and when a seek command is applied
         @Volatile
         private var seekPending = false
 
@@ -253,6 +256,13 @@ class SyncPlayManager
         // seek) must re-report its state; the server then corrects the position if needed
         @Volatile
         private var readyReportedSinceWaiting = true
+
+        // The reason of the last observed waiting state. The server starts a new waiting
+        // phase with a new reason (e.g. it was waiting on a seek, then on an unpause), so
+        // a ready report already sent for the previous phase doesn't count and a fresh one
+        // must be sent
+        @Volatile
+        private var lastWaitingReason: PlaybackRequestType? = null
 
         // A pause command was applied while this client still believed the group was
         // playing, i.e. the waiting state update hasn't been observed yet. A ready report
@@ -398,18 +408,25 @@ class SyncPlayManager
                         groupStateChangeAt = System.currentTimeMillis()
                         positionAtGroupStateChange = controller?.currentPositionMillis() ?: 0L
                     }
-                    if (update.data.state == GroupStateType.WAITING && previousState != GroupStateType.WAITING) {
-                        // The group is waiting for ready reports. If the command that started
-                        // the wait was lost in transit, this client never applied it and would
-                        // never report; the flag keeps the report owed until it is sent
-                        readyReportedSinceWaiting = false
-                    }
                     if (update.data.state == GroupStateType.WAITING) {
+                        // The group is waiting for ready reports. A new reason means the
+                        // server started a new waiting phase (e.g. it was waiting on a seek
+                        // and is now waiting on an unpause), so a ready report already sent
+                        // for the previous phase doesn't count and the report is owed again.
+                        // The same applies when the command that started the wait was lost
+                        // in transit: this client never applied it and would never report.
+                        if (previousState != GroupStateType.WAITING || update.data.reason != lastWaitingReason) {
+                            lastWaitingReason = update.data.reason
+                            readyReportedSinceWaiting = false
+                            pauseCommandPendingReport = null
+                        }
                         // Re-report the current state so the server can correct the position
-                        // if needed. This also runs when the waiting state was already derived
-                        // from the applied pause command, which settles the report the pause
-                        // owes without waiting for the next sync poll
+                        // if needed. This also runs when the waiting state was already
+                        // derived from an applied command, which settles the report the
+                        // command owes without waiting for the next sync poll
                         scope.launch { ensureReadyReported() }
+                    } else {
+                        lastWaitingReason = null
                     }
                 }
 
@@ -452,6 +469,7 @@ class SyncPlayManager
             positionAtGroupStateChange = 0L
             lastSyncSeekAt = 0L
             readyReportedSinceWaiting = false
+            lastWaitingReason = null
             pauseCommandPendingReport = null
             pendingScheduledCommand = null
             selfHealSuppressedAt = 0L
@@ -482,6 +500,7 @@ class SyncPlayManager
             positionAtGroupStateChange = 0L
             lastSyncSeekAt = 0L
             readyReportedSinceWaiting = true
+            lastWaitingReason = null
             pauseCommandPendingReport = null
             pendingScheduledCommand = null
             selfHealSuppressedAt = 0L
@@ -544,6 +563,7 @@ class SyncPlayManager
                 // Re-enter the ready handshake: the server may be waiting for this client's
                 // state (e.g. the client was detached while the group was waiting)
                 readyReportedSinceWaiting = false
+                lastWaitingReason = null
                 pauseCommandPendingReport = null
                 scope.launch {
                     runCatching {
@@ -564,6 +584,7 @@ class SyncPlayManager
             seekPending = false
             isBuffering = false
             readyReportedSinceWaiting = true
+            lastWaitingReason = null
             pauseCommandPendingReport = null
             startPlaybackFallbackJob?.cancel()
             seekFallbackJob?.cancel()
@@ -690,9 +711,13 @@ class SyncPlayManager
         }
 
         /**
-         * Requests the group to resume playback
+         * Requests the group to resume playback. The server moves the group to the waiting
+         * state as soon as the request is processed, waiting for ready reports from all
+         * clients, so arm the ready report; it is sent once the waiting state is observed
          */
         fun requestUnpause() {
+            readyReportedSinceWaiting = false
+            pauseCommandPendingReport = null
             launchRequest { api.syncPlayApi.syncPlayUnpause() }
         }
 
@@ -704,9 +729,15 @@ class SyncPlayManager
         }
 
         /**
-         * Requests the group to seek to the given position
+         * Requests the group to seek to the given position. The seek is marked as pending
+         * before the request goes out: the waiting state update and the seek command travel
+         * in the same websocket burst and the update can be processed first, which would
+         * otherwise send a ready report for the stale position. If the command never arrives
+         * the fallback reports the current position so the server can correct the client
+         * with a targeted seek
          */
         fun requestSeek(positionMs: Long) {
+            armSeekFallback()
             launchRequest {
                 api.syncPlayApi.syncPlaySeek(SeekRequestDto(positionTicks = positionMs.millisToTicks()))
             }
@@ -932,24 +963,30 @@ class SyncPlayManager
         }
 
         /**
-         * Seeks the player and waits for its ready event to report the group. If the player
-         * doesn't report ready in time, reports ready anyway so the group doesn't stay
-         * waiting on this client
+         * Marks a seek as in flight and waits for the player's ready event to report the
+         * group. If the player doesn't report ready in time (or the seek command never
+         * arrives), reports ready anyway so the group doesn't stay waiting on this client
          */
-        private suspend fun seekToPosition(controller: SyncPlayPlayerController, positionMs: Long) {
+        private fun armSeekFallback() {
             seekPending = true
             seekFallbackJob?.cancel()
             seekFallbackJob =
                 scope.launch {
                     delay(SEEK_READY_FALLBACK_MS)
                     if (seekPending) {
-                        Timber.w("Timed out waiting for player ready after seek")
                         seekPending = false
+                        val controller = controller
+                        if (controller == null) return@launch
+                        Timber.w("Timed out waiting for player ready after seek")
                         readySent = true
                         isBuffering = false
                         sendReady(controller)
                     }
                 }
+        }
+
+        private suspend fun seekToPosition(controller: SyncPlayPlayerController, positionMs: Long) {
+            armSeekFallback()
             controller.seek(positionMs)
         }
 
@@ -1013,6 +1050,24 @@ class SyncPlayManager
                 Timber.i("SyncPlay group expects playback but the player is not playing, resuming")
                 controller.unpause()
                 bufferingReportEnabledAt = now + BUFFERING_REPORT_GRACE_MS
+            }
+            // Self-heal: the group is paused (fully, or waiting after a pause) but this
+            // client is still playing (e.g. the pause command was lost in transit while
+            // the paused state update survived), so pause the player. The position drift
+            // is corrected when the group resumes, since the unpause command seeks the
+            // client back to the group position
+            val groupExpectsPaused = groupState == GroupStateType.PAUSED ||
+                (groupState == GroupStateType.WAITING &&
+                    lastCommand?.command == SendCommandType.PAUSE)
+            if (groupExpectsPaused &&
+                pendingScheduledCommand == null &&
+                !seekPending &&
+                now - selfHealSuppressedAt >= SELF_HEAL_GRACE_MS &&
+                !awaitingInitialReady &&
+                controller.isPlaying()
+            ) {
+                Timber.i("SyncPlay group is paused but the player is playing, pausing")
+                controller.pause()
             }
             if (groupState != GroupStateType.PLAYING) return
             val command = lastCommand ?: return
@@ -1189,6 +1244,7 @@ class SyncPlayManager
             isBuffering = false
             seekPending = false
             readyReportedSinceWaiting = false
+            lastWaitingReason = null
             pauseCommandPendingReport = null
             lastBufferingReportAt = 0L
             lastReportWasBuffering = false
