@@ -87,12 +87,23 @@ class SyncPlayManager
             private const val SEEK_READY_FALLBACK_MS = 5_000L
             private const val BUFFERING_REPORT_GRACE_MS = 1_500L
 
+            // Ready reports wait for the player to stay in that state for this long, so a
+            // ready/buffering flap (common after a seek on slow decoders) doesn't
+            // ping-pong the group state
+            private const val READY_STABILITY_MS = 400L
+
+            // Self-healing is suspended for this long after a pause command is applied or a
+            // user request is made, while the group state update and the server's response
+            // haven't arrived yet
+            private const val SELF_HEAL_GRACE_MS = 3_000L
+
             // Minimum time between two SkipToSync seeks, so a stuck player isn't seek-spammed
             private const val SYNC_SEEK_COOLDOWN_MS = 2_000L
 
-            // Resume commands carry a `When` slightly in the future of the actual resume and the
-            // position the group was frozen at, so the command anchor can't be trusted right
-            // around a resume; re-anchor to the resume transition within this window
+            // The observed resume transition is only trusted as a position anchor when it
+            // happened after the last command's `when` by at least this much, i.e. the
+            // command's position model is stale (the command was lost and the client resumed
+            // later on its own)
             private const val RESUME_ANCHOR_TOLERANCE_MS = 1_000L
 
             /**
@@ -236,11 +247,43 @@ class SyncPlayManager
         @Volatile
         private var lastSyncSeekAt = 0L
 
+        // Whether this client has reported ready since the group last entered the waiting
+        // state. The server waits for a ready report from each client before leaving the
+        // waiting state, so a client that lost the command that started the wait (e.g. a
+        // seek) must re-report its state; the server then corrects the position if needed
+        @Volatile
+        private var readyReportedSinceWaiting = true
+
+        // A pause command was applied while this client still believed the group was
+        // playing, i.e. the waiting state update hasn't been observed yet. A ready report
+        // is owed to the server for this pause until it is sent
+        @Volatile
+        private var pauseCommandPendingReport: SendCommand? = null
+
+        // A command was received and scheduled for a future time but not applied yet
+        @Volatile
+        private var pendingScheduledCommand: SendCommand? = null
+
+        // Local time when self-healing was last suspended: a user request is in flight, or a
+        // pause command was just applied and the group state update hasn't arrived yet
+        @Volatile
+        private var selfHealSuppressedAt = 0L
+
+        // Local time when this client last reported buffering, used to coalesce
+        // ready/buffering flaps
+        @Volatile
+        private var lastBufferingReportAt = 0L
+
+        // Whether the server's last report from this client was a buffering report
+        @Volatile
+        private var lastReportWasBuffering = false
+
         private var subscribeJob: Job? = null
         private var syncPollJob: Job? = null
         private var seekFallbackJob: Job? = null
         private var startPlaybackFallbackJob: Job? = null
         private var bufferingReportJob: Job? = null
+        private var readyStabilityJob: Job? = null
 
         init {
             timeSync.onMeasurement = { _, pingMs ->
@@ -355,6 +398,19 @@ class SyncPlayManager
                         groupStateChangeAt = System.currentTimeMillis()
                         positionAtGroupStateChange = controller?.currentPositionMillis() ?: 0L
                     }
+                    if (update.data.state == GroupStateType.WAITING && previousState != GroupStateType.WAITING) {
+                        // The group is waiting for ready reports. If the command that started
+                        // the wait was lost in transit, this client never applied it and would
+                        // never report; the flag keeps the report owed until it is sent
+                        readyReportedSinceWaiting = false
+                    }
+                    if (update.data.state == GroupStateType.WAITING) {
+                        // Re-report the current state so the server can correct the position
+                        // if needed. This also runs when the waiting state was already derived
+                        // from the applied pause command, which settles the report the pause
+                        // owes without waiting for the next sync poll
+                        scope.launch { ensureReadyReported() }
+                    }
                 }
 
                 is SyncPlayPlayQueueUpdate -> {
@@ -395,6 +451,13 @@ class SyncPlayManager
             groupStateChangeAt = 0L
             positionAtGroupStateChange = 0L
             lastSyncSeekAt = 0L
+            readyReportedSinceWaiting = false
+            pauseCommandPendingReport = null
+            pendingScheduledCommand = null
+            selfHealSuppressedAt = 0L
+            lastBufferingReportAt = 0L
+            lastReportWasBuffering = false
+            readyStabilityJob?.cancel()
             _groupInfo.value = groupInfo
             _groupState.value = groupInfo.state
             // Start polling for time sync measurements
@@ -418,6 +481,12 @@ class SyncPlayManager
             groupStateChangeAt = 0L
             positionAtGroupStateChange = 0L
             lastSyncSeekAt = 0L
+            readyReportedSinceWaiting = true
+            pauseCommandPendingReport = null
+            pendingScheduledCommand = null
+            selfHealSuppressedAt = 0L
+            lastBufferingReportAt = 0L
+            lastReportWasBuffering = false
             _groupInfo.value = null
             _groupState.value = null
             _playQueueUpdate.value = null
@@ -427,13 +496,18 @@ class SyncPlayManager
             startPlaybackFallbackJob?.cancel()
             seekFallbackJob?.cancel()
             bufferingReportJob?.cancel()
+            readyStabilityJob?.cancel()
         }
 
         /**
-         * Creates a new group. A [SyncPlayGroupJoinedUpdate] is received once the group is created.
+         * Creates a new group and joins it. The server only auto-joins the creator when they
+         * aren't already in another group, so the join is explicit; joining a group this
+         * client is already in is a no-op. A [SyncPlayGroupJoinedUpdate] is received once
+         * joined.
          */
         suspend fun createGroup(name: String) {
-            api.syncPlayApi.syncPlayCreateGroup(NewGroupRequestDto(groupName = name))
+            val group = api.syncPlayApi.syncPlayCreateGroup(NewGroupRequestDto(groupName = name)).content
+            api.syncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = group.groupId))
         }
 
         /**
@@ -467,6 +541,10 @@ class SyncPlayManager
             this.controller = controller
             if (inGroup) {
                 followingGroupPlayback = true
+                // Re-enter the ready handshake: the server may be waiting for this client's
+                // state (e.g. the client was detached while the group was waiting)
+                readyReportedSinceWaiting = false
+                pauseCommandPendingReport = null
                 scope.launch {
                     runCatching {
                         api.syncPlayApi.syncPlaySetIgnoreWait(IgnoreWaitRequestDto(ignoreWait = false))
@@ -485,9 +563,12 @@ class SyncPlayManager
             readySent = false
             seekPending = false
             isBuffering = false
+            readyReportedSinceWaiting = true
+            pauseCommandPendingReport = null
             startPlaybackFallbackJob?.cancel()
             seekFallbackJob?.cancel()
             bufferingReportJob?.cancel()
+            readyStabilityJob?.cancel()
             if (inGroup) {
                 scope.launch {
                     runCatching {
@@ -520,8 +601,21 @@ class SyncPlayManager
             val controller = controller ?: return
             if (!inGroup || !followingGroupPlayback || awaitingInitialReady || !readySent) return
             if (isBuffering) return
+            if (seekPending) {
+                // The buffering belongs to a seek in flight; the seek's own ready reporting
+                // (or its fallback) tells the server the player's state once it settles.
+                // Reporting the transient buffering would needlessly pull the group into the
+                // waiting state
+                return
+            }
             isBuffering = true
+            readyStabilityJob?.cancel()
             val now = System.currentTimeMillis()
+            if (now - lastBufferingReportAt < READY_STABILITY_MS && lastReportWasBuffering) {
+                // The player flapped back to buffering shortly after a buffering report, with
+                // no ready report in between; the group already knows this client is buffering
+                return
+            }
             if (now < bufferingReportEnabledAt) {
                 // The buffering started while reports were suppressed (right after a seek or a
                 // resume); report it once the suppression expires, if the player is still
@@ -531,7 +625,7 @@ class SyncPlayManager
                 bufferingReportJob =
                     scope.launch {
                         delay(bufferingReportEnabledAt - now)
-                        if (isBuffering) {
+                        if (isBuffering && !seekPending) {
                             sendBuffering(controller)
                         }
                     }
@@ -560,11 +654,25 @@ class SyncPlayManager
                         sendReady(controller)
                     }
 
-                    // The group is waiting for this client's ready report (e.g. the buffering
-                    // report was suppressed while the player settled), or the buffering report
-                    // was already sent and the player recovered
-                    readySent && (wasBuffering || _groupState.value == GroupStateType.WAITING) -> {
-                        sendReady(controller)
+                    // The buffering report was already sent and the player recovered. Wait for
+                    // the player to stay ready for a bit: players (especially software
+                    // decoders) flap ready/buffering after a seek, and every flap would
+                    // ping-pong the group state
+                    wasBuffering -> {
+                        readyStabilityJob?.cancel()
+                        readyStabilityJob =
+                            scope.launch {
+                                delay(READY_STABILITY_MS)
+                                if (!isBuffering) {
+                                    sendReady(controller)
+                                }
+                            }
+                    }
+
+                    else -> {
+                        // No buffering episode; report if the group is still waiting for this
+                        // client (e.g. a command was lost in transit)
+                        ensureReadyReported()
                     }
                 }
             }
@@ -635,6 +743,7 @@ class SyncPlayManager
             startPositionTicks: Long,
         ) {
             if (!inGroup) return
+            selfHealSuppressedAt = System.currentTimeMillis()
             followingGroupPlayback = true
             scope.launch {
                 runCatching {
@@ -657,6 +766,10 @@ class SyncPlayManager
         }
 
         private fun launchRequest(block: suspend () -> Unit) {
+            // While the request is in flight and the server's response hasn't arrived yet,
+            // the local player state may intentionally diverge from the (stale) group state,
+            // so self-healing must stay off
+            selfHealSuppressedAt = System.currentTimeMillis()
             scope.launch {
                 runCatching { block() }.onFailure { Timber.w(it, "SyncPlay request failed") }
             }
@@ -676,6 +789,18 @@ class SyncPlayManager
             if (!syncReady) {
                 Timber.v("SyncPlay not ready yet, queuing command: %s", command.command)
                 queuedCommand = command
+                return
+            }
+            // The server can emit the same unpause twice (e.g. a broadcast plus a targeted
+            // re-send to a client that reported ready while playing). Applying it twice can
+            // re-seek the player, so ignore duplicates carrying the same anchor
+            val previous = lastCommand
+            if (command.command == SendCommandType.UNPAUSE &&
+                previous?.command == SendCommandType.UNPAUSE &&
+                previous.positionTicks == command.positionTicks &&
+                abs(command.`when`.toEpochMillis() - previous.`when`.toEpochMillis()) < 1_000L
+            ) {
+                Timber.v("Ignoring duplicate SyncPlay command: %s", command.command)
                 return
             }
             lastCommand = command
@@ -705,7 +830,11 @@ class SyncPlayManager
                 val delayMs = whenLocal - System.currentTimeMillis()
                 if (delayMs > 0) {
                     Timber.v("Scheduled SyncPlay %s in %d ms", command.command, delayMs)
+                    pendingScheduledCommand = command
                     delay(delayMs)
+                    if (pendingScheduledCommand === command) {
+                        pendingScheduledCommand = null
+                    }
                 }
                 if (controller !== this@SyncPlayManager.controller) return@launch
                 when (command.command) {
@@ -728,6 +857,10 @@ class SyncPlayManager
             overdue: Boolean,
         ) {
             val positionTicks = command.positionTicks ?: return
+            // The server only sends an unpause as the group resumes; the state update carrying
+            // the playing state travels in the same websocket burst and can be lost, so derive
+            // the group state from the command to keep the state view (and the UI) correct
+            _groupState.value = GroupStateType.PLAYING
             val targetMs =
                 if (overdue) {
                     // Group playback already started, estimate the current position
@@ -756,12 +889,35 @@ class SyncPlayManager
             command: SendCommand,
         ) {
             controller.pause()
-            command.positionTicks?.let { controller.seek(it.ticksToMillis()) }
-            // Report ready (paused) so the group can complete its transition out of the waiting
-            // state. If a seek was issued, its ready event also reports this, which is harmless
-            if (readySent && _groupState.value == GroupStateType.WAITING) {
-                isBuffering = false
-                sendReady(controller)
+            // Only seek if we're noticeably out of position. The server re-emits pause
+            // commands to clients that are out of step, and a redundant seek would
+            // re-trigger buffering for no reason
+            val positionTicks = command.positionTicks
+            if (positionTicks != null &&
+                abs(controller.currentPositionMillis() - positionTicks.ticksToMillis()) >
+                MIN_DELAY_SKIP_TO_SYNC_MS
+            ) {
+                Timber.i(
+                    "SyncPlay pause out of position: %d ms -> %d ms",
+                    controller.currentPositionMillis(),
+                    positionTicks.ticksToMillis(),
+                )
+                seekToPosition(controller, positionTicks.ticksToMillis())
+            }
+            // The player is now paused while the group state update is in transit; without a
+            // grace the self-heal would take the stale playing state as the truth and resume
+            selfHealSuppressedAt = System.currentTimeMillis()
+            // The server now waits for this client's ready report. If the waiting state
+            // update hasn't been observed yet, remember that this pause is owed a report; it
+            // is settled by the state update or the sync poll. Re-emitted pauses (arriving
+            // after the waiting state was observed) don't re-arm it
+            if (_groupState.value == GroupStateType.PLAYING) {
+                // The pause takes the group to the waiting state as soon as it applies; the
+                // state update travels in the same websocket burst as the command and can be
+                // lost, so derive the state to keep the state view (and the UI) correct. The
+                // server then confirms the paused state once every client has reported
+                _groupState.value = GroupStateType.WAITING
+                pauseCommandPendingReport = command
             }
         }
 
@@ -770,12 +926,21 @@ class SyncPlayManager
             command: SendCommand,
         ) {
             val positionTicks = command.positionTicks ?: return
+            // The player keeps its current play state through the seek: a seek while the group
+            // is playing keeps playing, a seek while the group is paused stays paused
+            seekToPosition(controller, positionTicks.ticksToMillis())
+        }
+
+        /**
+         * Seeks the player and waits for its ready event to report the group. If the player
+         * doesn't report ready in time, reports ready anyway so the group doesn't stay
+         * waiting on this client
+         */
+        private suspend fun seekToPosition(controller: SyncPlayPlayerController, positionMs: Long) {
             seekPending = true
             seekFallbackJob?.cancel()
             seekFallbackJob =
                 scope.launch {
-                    // If the player doesn't report ready in time, report ready anyway so the
-                    // group doesn't stay waiting on this client
                     delay(SEEK_READY_FALLBACK_MS)
                     if (seekPending) {
                         Timber.w("Timed out waiting for player ready after seek")
@@ -785,9 +950,27 @@ class SyncPlayManager
                         sendReady(controller)
                     }
                 }
-            // The player keeps its current play state through the seek: a seek while the group
-            // is playing keeps playing, a seek while the group is paused stays paused
-            controller.seek(positionTicks.ticksToMillis())
+            controller.seek(positionMs)
+        }
+
+        /**
+         * Reports this client's current state if the server is waiting for a ready report from
+         * it. The server accepts the report if the position is in sync, or corrects the client
+         * with a targeted seek command if it isn't (e.g. the command that started the wait was
+         * lost in transit).
+         */
+        private suspend fun ensureReadyReported() {
+            val controller = controller ?: return
+            if (!inGroup || !followingGroupPlayback) return
+            if (!readySent || awaitingInitialReady || seekPending || isBuffering) return
+            val groupState = _groupState.value
+            if (groupState != GroupStateType.PLAYING && groupState != GroupStateType.WAITING) return
+            if (readyReportedSinceWaiting && pauseCommandPendingReport == null) return
+            Timber.i(
+                "SyncPlay group waiting for ready, reporting at %d ms",
+                controller.currentPositionMillis(),
+            )
+            sendReady(controller)
         }
 
         /**
@@ -812,18 +995,24 @@ class SyncPlayManager
         private suspend fun syncPlaybackTime() {
             if (!inGroup || !followingGroupPlayback) return
             val controller = controller ?: return
+            // Safety net for ready reports that were owed but never sent (e.g. a command was
+            // lost in transit, or a previous report failed)
+            ensureReadyReported()
             // Self-heal: the group expects this client to be playing but it isn't (e.g. the
             // unpause command was lost in transit), so resume playback
             val groupState = _groupState.value
             val groupExpectsPlaying = groupState == GroupStateType.PLAYING ||
                 (groupState == GroupStateType.WAITING &&
                     lastCommand?.command == SendCommandType.UNPAUSE)
+            val now = System.currentTimeMillis()
             if (groupExpectsPlaying &&
+                pendingScheduledCommand == null &&
+                now - selfHealSuppressedAt >= SELF_HEAL_GRACE_MS &&
                 !awaitingInitialReady && readySent && !isBuffering && !controller.isPlaying()
             ) {
                 Timber.i("SyncPlay group expects playback but the player is not playing, resuming")
                 controller.unpause()
-                bufferingReportEnabledAt = System.currentTimeMillis() + BUFFERING_REPORT_GRACE_MS
+                bufferingReportEnabledAt = now + BUFFERING_REPORT_GRACE_MS
             }
             if (groupState != GroupStateType.PLAYING) return
             val command = lastCommand ?: return
@@ -831,19 +1020,22 @@ class SyncPlayManager
             if (isBuffering || awaitingInitialReady || !controller.isPlaying()) return
             if (currentPlaylistItemId() != command.playlistItemId) return
 
-            val now = System.currentTimeMillis()
             val whenLocal = timeSync.remoteToLocal(command.`when`.toEpochMillis())
             // The group hasn't resumed yet; the command application will position the player
             if (now < whenLocal) return
 
-            // The command anchor can only be extrapolated while the group has been playing
-            // continuously since the anchor time. If the group was waiting in between, the
-            // server froze the group position, and extrapolating from the stale anchor would
-            // run through the entire waiting period. In that case, re-anchor to this client's
-            // position when the group last resumed playback
+            // The command carries the server's model of the group position: frozen at
+            // positionTicks until the command's `when`, then advancing at normal speed. It is
+            // authoritative for the resume itself. The observed resume transition, on the
+            // other hand, happens before the command takes effect (the state update is sent
+            // early) while this client's player is still paused or seeking, so its position
+            // is stale and extrapolating from it drifts the group position. Only trust the
+            // observed transition when it clearly postdates the command, which means the
+            // command is stale (e.g. it was lost in transit and the player resumed later on
+            // its own, possibly after the group waited)
             val anchorPositionMs: Long
             val anchorTime: Long
-            if (groupStateChangeAt > whenLocal - RESUME_ANCHOR_TOLERANCE_MS) {
+            if (groupStateChangeAt > whenLocal + RESUME_ANCHOR_TOLERANCE_MS) {
                 anchorPositionMs = positionAtGroupStateChange
                 anchorTime = groupStateChangeAt
             } else {
@@ -996,6 +1188,11 @@ class SyncPlayManager
             readySent = false
             isBuffering = false
             seekPending = false
+            readyReportedSinceWaiting = false
+            pauseCommandPendingReport = null
+            lastBufferingReportAt = 0L
+            lastReportWasBuffering = false
+            readyStabilityJob?.cancel()
             startPlaybackFallbackJob?.cancel()
             startPlaybackFallbackJob =
                 scope.launch {
@@ -1037,6 +1234,10 @@ class SyncPlayManager
                         playlistItemId = playlistItemId,
                     )
                 )
+            }.onSuccess {
+                readyReportedSinceWaiting = true
+                pauseCommandPendingReport = null
+                lastReportWasBuffering = false
             }.onFailure { Timber.w(it, "Failed to send SyncPlay ready") }
         }
 
@@ -1051,7 +1252,15 @@ class SyncPlayManager
                         playlistItemId = playlistItemId,
                     )
                 )
-            }.onFailure { Timber.w(it, "Failed to send SyncPlay buffering") }
+            }.onSuccess {
+                lastBufferingReportAt = System.currentTimeMillis()
+                lastReportWasBuffering = true
+            }.onFailure {
+                Timber.w(it, "Failed to send SyncPlay buffering")
+                // The report didn't reach the server, so it must be retried on the next state
+                // change
+                lastBufferingReportAt = 0L
+            }
         }
 
         // endregion

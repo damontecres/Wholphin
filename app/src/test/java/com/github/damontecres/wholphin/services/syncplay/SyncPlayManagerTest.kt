@@ -39,6 +39,7 @@ import org.jellyfin.sdk.model.api.GroupShuffleMode
 import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.GroupStateUpdate
 import org.jellyfin.sdk.model.api.IgnoreWaitRequestDto
+import org.jellyfin.sdk.model.api.JoinGroupRequestDto
 import org.jellyfin.sdk.model.api.NextItemRequestDto
 import org.jellyfin.sdk.model.api.PlayQueueUpdate
 import org.jellyfin.sdk.model.api.PlayQueueUpdateReason
@@ -406,8 +407,12 @@ class SyncPlayManagerTest {
                 )
             }
 
-            // Ready again after buffering
+            // Ready again after buffering; the report waits for the player to stay ready
             manager.onPlaybackStateReady()
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            testScheduler.advanceTimeBy(400)
             testScheduler.runCurrent()
             coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
             coVerify(exactly = 1) { mockSyncPlayApi.syncPlayBuffering(any()) }
@@ -434,11 +439,181 @@ class SyncPlayManagerTest {
             manager.attachController(mockController)
             setQueue(manager)
 
+            // The player is out of position relative to the pause target
+            coEvery { mockController.currentPositionMillis() } returns 100_000L
             emitCommand(SendCommandType.PAUSE, positionTicks = 12_340_000L)
 
             coVerify(exactly = 1) { mockController.pause() }
             coVerify(exactly = 1) { mockController.seek(1_234L) }
             coVerify(exactly = 0) { mockController.unpause() }
+        }
+
+    @Test
+    fun `Pause command does not re-seek when the player is in position`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+
+            // The server re-emits pause commands to clients that are out of step; the player
+            // is already where the group expects it, so a re-seek would only re-buffer
+            emitCommand(SendCommandType.PAUSE, positionTicks = 1_234L.millisToTicks())
+
+            coVerify(exactly = 1) { mockController.pause() }
+            coVerify(exactly = 0) { mockController.seek(any()) }
+            coVerify(exactly = 0) { mockController.unpause() }
+        }
+
+    @Test
+    fun `Pause command reports ready once the group enters the waiting state`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            setState(manager, GroupStateType.PLAYING)
+            emitCommand(SendCommandType.UNPAUSE, positionTicks = 1_000L.millisToTicks())
+
+            // The pause arrives while the group state still reads playing; the ready report
+            // the server now waits for is owed but not yet sent
+            emitCommand(SendCommandType.PAUSE, positionTicks = 1_000L.millisToTicks())
+            coVerify(exactly = 0) { mockController.seek(any()) }
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The waiting state update settles the owed report
+            setState(manager, GroupStateType.WAITING)
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+        }
+
+    @Test
+    fun `Lost seek command is reconciled when the group enters the waiting state`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            setState(manager, GroupStateType.PLAYING)
+
+            // The group enters the waiting state (e.g. another client sought), but this
+            // client lost the seek command and is still playing the old position. It must
+            // re-report its state so the server can correct the position
+            setState(manager, GroupStateType.WAITING)
+
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+        }
+
+    @Test
+    fun `Duplicate unpause commands are applied only once`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The server can emit the same unpause twice (a broadcast plus a targeted
+            // re-send), both carrying the same anchor
+            emitCommand(SendCommandType.UNPAUSE, positionTicks = 1_000L.millisToTicks())
+            emitCommand(SendCommandType.UNPAUSE, positionTicks = 1_000L.millisToTicks())
+
+            coVerify(exactly = 1) { mockController.unpause() }
+            coVerify(exactly = 0) { mockController.seek(any()) }
+        }
+
+    @Test
+    fun `Self-heal is suppressed while a scheduled command is pending`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The group is waiting for a resume that is scheduled in the future; the player
+            // is paused and must stay paused until the resume is applied
+            setState(manager, GroupStateType.WAITING)
+            emitCommand(
+                SendCommandType.UNPAUSE,
+                positionTicks = 1_000L.millisToTicks(),
+                whenMillis = System.currentTimeMillis() + 2_000,
+            )
+
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 0) { mockController.unpause() }
+
+            // Once the resume is due, it is applied
+            testScheduler.advanceTimeBy(2_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockController.unpause() }
+        }
+
+    @Test
+    fun `Self-heal is suppressed right after a user pause request`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            setState(manager, GroupStateType.PLAYING)
+            emitCommand(SendCommandType.UNPAUSE, positionTicks = 1_000L.millisToTicks())
+
+            // The user pauses; the pause command and the group state update are still in
+            // flight, so the group state still reads playing
+            mockController.pause()
+            manager.requestPause()
+            testScheduler.runCurrent()
+
+            // While the request is in flight, the self-heal must not resume playback; the
+            // only unpause is the one from the command
+            testScheduler.advanceTimeBy(2_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockController.unpause() }
+
+            // After the grace expires, the (stale) playing state wins and the player resumes
+            Thread.sleep(3_200)
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockController.unpause() }
+        }
+
+    @Test
+    fun `Ready report after buffering requires a stable ready state`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The player buffers and the buffering is reported
+            manager.onPlaybackStateBuffering()
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayBuffering(any()) }
+
+            // The player recovers, but the report waits for the player to stay ready
+            manager.onPlaybackStateReady()
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The player flaps back to buffering within the stability window; the pending
+            // report is cancelled and no new buffering report is sent, the group already
+            // knows
+            manager.onPlaybackStateBuffering()
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayBuffering(any()) }
+
+            // The player recovers for good and the report goes out once it's stable
+            manager.onPlaybackStateReady()
+            testScheduler.advanceTimeBy(400)
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
         }
 
     @Test
@@ -780,14 +955,21 @@ class SyncPlayManagerTest {
     @Test
     fun `Create group and join group call the api`() =
         runManagerTest { manager ->
+            val otherGroupId = UUID.randomUUID()
 
             manager.createGroup("My Group")
-            manager.joinGroup(UUID.randomUUID())
+            manager.joinGroup(otherGroupId)
             manager.leaveGroup()
             testScheduler.runCurrent()
 
             coVerify(exactly = 1) { mockSyncPlayApi.syncPlayCreateGroup(any()) }
-            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayJoinGroup(any()) }
+            // Creating a group joins the created group; the stubbed create response carries
+            // the test group id
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = groupId)) }
+            coVerify(exactly = 1) {
+                mockSyncPlayApi.syncPlayJoinGroup(JoinGroupRequestDto(groupId = otherGroupId))
+            }
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayJoinGroup(any()) }
             coVerify(exactly = 1) { mockSyncPlayApi.syncPlayLeaveGroup() }
         }
 
@@ -835,5 +1017,137 @@ class SyncPlayManagerTest {
             testScheduler.runCurrent()
 
             coVerify(exactly = 0) { mockSyncPlayApi.syncPlaySetNewQueue(any()) }
+        }
+
+    @Test
+    fun `Unpause command sets the group state to playing without a state update`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            setState(manager, GroupStateType.WAITING)
+
+            // The state update with the playing state can be lost in the same websocket
+            // burst as the command; the command alone must update the state view
+            emitCommand(SendCommandType.UNPAUSE, positionTicks = 1_000L.millisToTicks())
+
+            Assert.assertEquals(GroupStateType.PLAYING, manager.groupState.value)
+        }
+
+    @Test
+    fun `Pause command sets the group state to waiting without a state update`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            setState(manager, GroupStateType.PLAYING)
+            emitCommand(SendCommandType.UNPAUSE, positionTicks = 1_000L.millisToTicks())
+
+            // The waiting state update can be lost in the same websocket burst as the
+            // command; the command alone must update the state view
+            emitCommand(SendCommandType.PAUSE, positionTicks = 1_000L.millisToTicks())
+
+            Assert.assertEquals(GroupStateType.WAITING, manager.groupState.value)
+        }
+
+    @Test
+    fun `SkipToSync trusts the command anchor when the state update arrives early`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The group was waiting at 10 seconds in; the player is paused there
+            coEvery { mockController.currentPositionMillis() } returns 10_000L
+
+            val whenLocal = System.currentTimeMillis() - 500
+            // The state update arrives before the resume takes effect, while the player is
+            // still paused; the position it records is stale
+            setState(manager, GroupStateType.PLAYING)
+            emitCommand(
+                SendCommandType.UNPAUSE,
+                positionTicks = 10_000L.millisToTicks(),
+                whenMillis = whenLocal,
+            )
+            // The catch-up seek put the player at the group's position; from now on it
+            // plays at normal speed, exactly where the command model says the group is
+            coEvery { mockController.currentPositionMillis() } answers {
+                10_000L + (System.currentTimeMillis() - whenLocal)
+            }
+
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+
+            // Only the catch-up seek from applying the command: extrapolating from the
+            // stale observed transition would run ahead of the group and seek repeatedly
+            coVerify(exactly = 1) { mockController.seek(any()) }
+        }
+
+    @Test
+    fun `No buffering report while a seek is in flight`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            mockControllerIsPlaying = true
+            emitCommand(SendCommandType.SEEK, positionTicks = 60_000L.millisToTicks())
+            coVerify(exactly = 1) { mockController.seek(60_000L) }
+
+            // The buffering belongs to the seek in flight; it must not be reported
+            manager.onPlaybackStateBuffering()
+            testScheduler.runCurrent()
+            coVerify(exactly = 0) { mockSyncPlayApi.syncPlayBuffering(any()) }
+
+            // ...even after the report grace would have expired
+            testScheduler.advanceTimeBy(2_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 0) { mockSyncPlayApi.syncPlayBuffering(any()) }
+
+            // The seek's own ready reporting tells the server once it settles
+            manager.onPlaybackStateReady()
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+        }
+
+    @Test
+    fun `Pause command seek does not report buffering and updates the state view`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            setState(manager, GroupStateType.PLAYING)
+            mockControllerIsPlaying = true
+
+            // The player is out of position, so the pause seeks
+            emitCommand(SendCommandType.PAUSE, positionTicks = 60_000L.millisToTicks())
+            Assert.assertEquals(GroupStateType.WAITING, manager.groupState.value)
+
+            // The seek buffers; the report must be suppressed for the whole seek
+            manager.onPlaybackStateBuffering()
+            testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(2_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 0) { mockSyncPlayApi.syncPlayBuffering(any()) }
+
+            // The ready report settles once the seek settles
+            manager.onPlaybackStateReady()
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
         }
 }
