@@ -213,6 +213,7 @@ fun PlaybackOverlay(
                                     controllerHeight = with(density) { it.size.height.toDp() }
                                 },
                         seekBarInteractionSource = seekBarInteractionSource,
+                        playMethod = currentPlayback?.playMethod,
                     )
                 }
 
