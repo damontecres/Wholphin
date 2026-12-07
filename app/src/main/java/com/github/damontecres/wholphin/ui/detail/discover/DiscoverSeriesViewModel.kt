@@ -59,10 +59,11 @@ class DiscoverSeriesViewModel
         private val navigationManager: NavigationManager,
         private val backdropService: BackdropService,
         val serverRepository: ServerRepository,
-        val seerrService: SeerrService,
-        private val seerrServerRepository: SeerrServerRepository,
+        override val seerrService: SeerrService,
+        override val seerrServerRepository: SeerrServerRepository,
         @Assisted val item: DiscoverItem,
-    ) : ViewModel() {
+    ) : ViewModel(),
+        DiscoverViewModel {
         @AssistedFactory
         interface Factory {
             fun create(item: DiscoverItem): DiscoverSeriesViewModel
@@ -443,6 +444,13 @@ class DiscoverSeriesViewModel
                         updateAvailability()
                     }
                 }
+            }
+        }
+
+        fun toggleBlocklist() {
+            viewModelScope.launchIO {
+                toggleBlocklist(context, item.id, state.value.availability)
+                init()
             }
         }
     }
