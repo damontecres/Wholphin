@@ -29,6 +29,8 @@ import com.github.damontecres.wholphin.data.filter.FilterValueOption
 import com.github.damontecres.wholphin.data.filter.discoverMovieFilters
 import com.github.damontecres.wholphin.data.filter.discoverTvFilters
 import com.github.damontecres.wholphin.data.model.DiscoverItem
+import com.github.damontecres.wholphin.data.model.SeerrPermission
+import com.github.damontecres.wholphin.data.model.hasPermission
 import com.github.damontecres.wholphin.services.FilterOptionCache
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrApi
@@ -58,7 +60,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import timber.log.Timber
 
@@ -136,7 +138,12 @@ class DiscoverRequestViewModel
         ) {
             fetchJob?.cancel()
             try {
-                seerrServerRepository.current.firstOrNull()
+                seerrServerRepository.refreshSettings()
+                val server = seerrServerRepository.current.first() ?: return
+                val hideBlocklisted =
+                    !server.config.hasPermission(SeerrPermission.MANAGE_BLOCKLIST) ||
+                        server.serverConfig.hideBlocklisted == true
+
                 _state.update {
                     it.copy(
                         filter = filter,
@@ -155,6 +162,7 @@ class DiscoverRequestViewModel
                                         DiscoverTvRequestHandler(filter),
                                         seerrService::createDiscoverItem,
                                         viewModelScope,
+                                        hideBlocklisted,
                                     )
                                 }
 
@@ -164,6 +172,7 @@ class DiscoverRequestViewModel
                                         DiscoverMovieRequestHandler(filter),
                                         seerrService::createDiscoverItem,
                                         viewModelScope,
+                                        hideBlocklisted,
                                     )
                                 }
 
@@ -173,6 +182,7 @@ class DiscoverRequestViewModel
                                         TrendingRequestHandler,
                                         seerrService::createDiscoverItem,
                                         viewModelScope,
+                                        hideBlocklisted,
                                     )
                                 }
 
@@ -182,6 +192,7 @@ class DiscoverRequestViewModel
                                         UpcomingTvRequestHandler,
                                         seerrService::createDiscoverItem,
                                         viewModelScope,
+                                        hideBlocklisted,
                                     )
                                 }
 
@@ -191,6 +202,7 @@ class DiscoverRequestViewModel
                                         UpcomingMovieRequestHandler,
                                         seerrService::createDiscoverItem,
                                         viewModelScope,
+                                        hideBlocklisted,
                                     )
                                 }
 

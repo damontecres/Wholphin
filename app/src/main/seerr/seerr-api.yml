@@ -712,6 +712,12 @@ components:
           type: boolean
         cacheImages:
           type: boolean
+        hideAvailable:
+          type: boolean
+        hideBlocklisted:
+          type: boolean
+        hideRequested:
+          type: boolean
     MovieResult:
       type: object
       required:

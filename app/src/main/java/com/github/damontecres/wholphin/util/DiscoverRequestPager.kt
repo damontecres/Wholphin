@@ -154,7 +154,7 @@ class DiscoverRequestPager2<T>(
     private val requestHandler: DiscoverRequestHandler<T>,
     private val transform: suspend (T) -> DiscoverItem,
     private val scope: CoroutineScope,
-    private val showBlocklistedItems: Boolean = false,
+    private val hideBlocklistedItems: Boolean,
     private val filter: (T) -> Boolean = { true },
     private val pageSize: Int = SEERR_PAGE_SIZE,
 ) : AbstractList<DiscoverItem?>(),
@@ -176,7 +176,7 @@ class DiscoverRequestPager2<T>(
         return this
     }
 
-    override fun get(index: Int): DiscoverItem? {
+    override operator fun get(index: Int): DiscoverItem? {
         when (index) {
             in items.indices -> {
                 return items[index]
@@ -206,7 +206,7 @@ class DiscoverRequestPager2<T>(
                         .distinctBy { it.id }
                         .filter { it.id !in itemIds }
                         .let { list ->
-                            if (!showBlocklistedItems) {
+                            if (hideBlocklistedItems) {
                                 list.filter { it.availability != SeerrAvailability.BLOCKLISTED }
                             } else {
                                 list
