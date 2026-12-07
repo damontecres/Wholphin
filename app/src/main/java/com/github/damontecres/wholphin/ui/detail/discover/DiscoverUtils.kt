@@ -77,11 +77,17 @@ suspend fun goToButtonDiscover(
     }
 }
 
+/**
+ * Marker interface for a [androidx.lifecycle.ViewModel] used for Discover features
+ */
 interface DiscoverViewModel {
     val seerrService: SeerrService
     val seerrServerRepository: SeerrServerRepository
 }
 
+/**
+ * Toggle the blocklist status of an item
+ */
 suspend fun DiscoverViewModel.toggleBlocklist(
     context: Context,
     itemId: Int,

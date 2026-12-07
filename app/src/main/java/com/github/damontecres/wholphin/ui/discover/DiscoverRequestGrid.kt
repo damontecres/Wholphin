@@ -49,7 +49,7 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.DiscoverMovieRequestHandler
-import com.github.damontecres.wholphin.util.DiscoverRequestPager2
+import com.github.damontecres.wholphin.util.DiscoverRequestList
 import com.github.damontecres.wholphin.util.DiscoverRequestType
 import com.github.damontecres.wholphin.util.DiscoverTvRequestHandler
 import com.github.damontecres.wholphin.util.TrendingRequestHandler
@@ -198,7 +198,7 @@ class DiscoverRequestViewModel
                         val pager =
                             when (type) {
                                 DiscoverRequestType.DISCOVER_TV -> {
-                                    DiscoverRequestPager2(
+                                    DiscoverRequestList(
                                         api,
                                         DiscoverTvRequestHandler(filter),
                                         seerrService::createDiscoverItem,
@@ -208,7 +208,7 @@ class DiscoverRequestViewModel
                                 }
 
                                 DiscoverRequestType.DISCOVER_MOVIES -> {
-                                    DiscoverRequestPager2(
+                                    DiscoverRequestList(
                                         api,
                                         DiscoverMovieRequestHandler(filter),
                                         seerrService::createDiscoverItem,
@@ -218,7 +218,7 @@ class DiscoverRequestViewModel
                                 }
 
                                 DiscoverRequestType.TRENDING -> {
-                                    DiscoverRequestPager2(
+                                    DiscoverRequestList(
                                         api,
                                         TrendingRequestHandler,
                                         seerrService::createDiscoverItem,
@@ -228,7 +228,7 @@ class DiscoverRequestViewModel
                                 }
 
                                 DiscoverRequestType.UPCOMING_TV -> {
-                                    DiscoverRequestPager2(
+                                    DiscoverRequestList(
                                         api,
                                         UpcomingTvRequestHandler,
                                         seerrService::createDiscoverItem,
@@ -238,7 +238,7 @@ class DiscoverRequestViewModel
                                 }
 
                                 DiscoverRequestType.UPCOMING_MOVIES -> {
-                                    DiscoverRequestPager2(
+                                    DiscoverRequestList(
                                         api,
                                         UpcomingMovieRequestHandler,
                                         seerrService::createDiscoverItem,
