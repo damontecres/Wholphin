@@ -1,11 +1,16 @@
 package com.github.damontecres.wholphin.util
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.setValue
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.api.seerr.model.MovieResult
 import com.github.damontecres.wholphin.api.seerr.model.TvResult
 import com.github.damontecres.wholphin.data.filter.DiscoverFilter
 import com.github.damontecres.wholphin.data.model.DiscoverItem
+import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.services.SeerrApi
 import com.github.damontecres.wholphin.services.SeerrSearchResult
@@ -13,7 +18,12 @@ import com.github.damontecres.wholphin.ui.discover.discoverGenreTitle
 import com.github.damontecres.wholphin.ui.util.ResStringProvider
 import com.github.damontecres.wholphin.ui.util.StringProvider
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import timber.log.Timber
+import java.util.function.Predicate
 
 /**
  * A [RequestPager] for Seerr server queries
@@ -138,3 +148,103 @@ val UpcomingMovieRequestHandler =
                 QueryResult(it.results.orEmpty(), it.totalResults ?: 0)
             }
     }
+
+class DiscoverRequestPager2<T>(
+    private val api: SeerrApi,
+    private val requestHandler: DiscoverRequestHandler<T>,
+    private val transform: suspend (T) -> DiscoverItem,
+    private val scope: CoroutineScope,
+    private val showBlocklistedItems: Boolean = false,
+    private val filter: (T) -> Boolean = { true },
+    private val pageSize: Int = SEERR_PAGE_SIZE,
+) : AbstractList<DiscoverItem?>(),
+    BlockingList<DiscoverItem?> {
+    private var totalCount by mutableIntStateOf(-1)
+    private val mutex = Mutex()
+    private var items = mutableStateListOf<DiscoverItem>()
+    private val itemIds = mutableSetOf<Int>()
+
+    override val size: Int
+        get() = totalCount
+
+    private var pagesFetched = 0
+
+    suspend fun init(initialPosition: Int = 0): DiscoverRequestPager2<T> {
+        if (totalCount < 0) {
+            fetchPageBlocking(initialPosition)
+        }
+        return this
+    }
+
+    override fun get(index: Int): DiscoverItem? {
+        when (index) {
+            in items.indices -> {
+                return items[index]
+            }
+
+            in 0..<totalCount -> {
+                scope.launch(ExceptionHandler() + WholphinDispatchers.IO) { fetchPageBlocking(index) }
+                return null
+            }
+
+            else -> {
+                throw IndexOutOfBoundsException("$index of $totalCount")
+            }
+        }
+    }
+
+    private suspend fun fetchPageBlocking(position: Int) {
+        mutex.withLock {
+            val pageNumber = position / pageSize + 1 // Seerr pages are 1-indexed
+            ((pagesFetched + 1)..pageNumber).forEach { pageNumber ->
+                Timber.v("fetchPage: $pageNumber")
+                val rawResult = requestHandler.execute(api, pageNumber)
+                val result =
+                    rawResult.items
+                        .filter(filter)
+                        .map { transform.invoke(it) }
+                        .distinctBy { it.id }
+                        .filter { it.id !in itemIds }
+                        .let { list ->
+                            if (!showBlocklistedItems) {
+                                list.filter { it.availability != SeerrAvailability.BLOCKLISTED }
+                            } else {
+                                list
+                            }
+                        }
+                totalCount = rawResult.totalCount ?: result.size
+                itemIds.addAll(result.map { it.id })
+                items.addAll(result)
+            }
+            pagesFetched = pageNumber
+        }
+    }
+
+    override suspend fun getBlocking(index: Int): DiscoverItem? {
+        when (index) {
+            in items.indices -> {
+                return items[index]
+            }
+
+            in 0..<totalCount -> {
+                fetchPageBlocking(index)
+                return items.getOrNull(index)
+            }
+
+            else -> {
+                throw IndexOutOfBoundsException("$index of $totalCount")
+            }
+        }
+    }
+
+    override suspend fun indexOfBlocking(predicate: Predicate<DiscoverItem?>): Int {
+        init(0)
+        for (i in 0 until totalCount) {
+            val currentItem = getBlocking(i)
+            if (currentItem != null && predicate.test(currentItem)) {
+                return i
+            }
+        }
+        return -1
+    }
+}

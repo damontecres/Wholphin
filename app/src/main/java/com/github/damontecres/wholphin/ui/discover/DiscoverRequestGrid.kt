@@ -32,6 +32,7 @@ import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.services.FilterOptionCache
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrApi
+import com.github.damontecres.wholphin.services.SeerrServerRepository
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.ui.cards.DiscoverItemCard
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
@@ -42,7 +43,7 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.DiscoverMovieRequestHandler
-import com.github.damontecres.wholphin.util.DiscoverRequestPager
+import com.github.damontecres.wholphin.util.DiscoverRequestPager2
 import com.github.damontecres.wholphin.util.DiscoverRequestType
 import com.github.damontecres.wholphin.util.DiscoverTvRequestHandler
 import com.github.damontecres.wholphin.util.TrendingRequestHandler
@@ -57,6 +58,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import timber.log.Timber
 
@@ -66,6 +68,7 @@ class DiscoverRequestViewModel
     constructor(
         @param:ApplicationContext private val context: Context,
         private val seerrService: SeerrService,
+        private val seerrServerRepository: SeerrServerRepository,
         val navigationManager: NavigationManager,
         private val api: SeerrApi,
         private val filterOptionCache: FilterOptionCache,
@@ -133,6 +136,7 @@ class DiscoverRequestViewModel
         ) {
             fetchJob?.cancel()
             try {
+                seerrServerRepository.current.firstOrNull()
                 _state.update {
                     it.copy(
                         filter = filter,
@@ -146,7 +150,7 @@ class DiscoverRequestViewModel
                         val pager =
                             when (type) {
                                 DiscoverRequestType.DISCOVER_TV -> {
-                                    DiscoverRequestPager(
+                                    DiscoverRequestPager2(
                                         api,
                                         DiscoverTvRequestHandler(filter),
                                         seerrService::createDiscoverItem,
@@ -155,7 +159,7 @@ class DiscoverRequestViewModel
                                 }
 
                                 DiscoverRequestType.DISCOVER_MOVIES -> {
-                                    DiscoverRequestPager(
+                                    DiscoverRequestPager2(
                                         api,
                                         DiscoverMovieRequestHandler(filter),
                                         seerrService::createDiscoverItem,
@@ -164,7 +168,7 @@ class DiscoverRequestViewModel
                                 }
 
                                 DiscoverRequestType.TRENDING -> {
-                                    DiscoverRequestPager(
+                                    DiscoverRequestPager2(
                                         api,
                                         TrendingRequestHandler,
                                         seerrService::createDiscoverItem,
@@ -173,7 +177,7 @@ class DiscoverRequestViewModel
                                 }
 
                                 DiscoverRequestType.UPCOMING_TV -> {
-                                    DiscoverRequestPager(
+                                    DiscoverRequestPager2(
                                         api,
                                         UpcomingTvRequestHandler,
                                         seerrService::createDiscoverItem,
@@ -182,7 +186,7 @@ class DiscoverRequestViewModel
                                 }
 
                                 DiscoverRequestType.UPCOMING_MOVIES -> {
-                                    DiscoverRequestPager(
+                                    DiscoverRequestPager2(
                                         api,
                                         UpcomingMovieRequestHandler,
                                         seerrService::createDiscoverItem,
