@@ -73,7 +73,6 @@ import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.components.PlayMethodLabel
 import com.github.damontecres.wholphin.ui.components.SelectedLeadingContent
-import com.github.damontecres.wholphin.ui.components.StreamLabel
 import com.github.damontecres.wholphin.ui.components.TextButton
 import com.github.damontecres.wholphin.ui.formatDuration
 import com.github.damontecres.wholphin.ui.indexOfFirstOrNull
@@ -174,7 +173,7 @@ fun PlaybackControls(
     Column(
         modifier = modifier.bringIntoViewRequester(bringIntoViewRequester),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(0.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         SeekBar(
             player = player,
@@ -185,16 +184,10 @@ fun PlaybackControls(
             intervals = seekBarIntervals,
             seekBack = seekBack,
             seekForward = seekForward,
-            modifier =
-                Modifier
-                    .padding(vertical = 0.dp)
-                    .fillMaxWidth(.95f),
+            modifier = Modifier.fillMaxWidth(),
         )
         Box(
-            modifier =
-                Modifier
-                    .padding(horizontal = 8.dp)
-                    .fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -275,6 +268,7 @@ fun SeekBar(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         IntervalSeekBarImpl(
             progress = progress,
@@ -325,9 +319,7 @@ fun SeekTimecodes(
                     text = positionText,
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.labelLarge,
-                    modifier =
-                        Modifier
-                            .padding(8.dp),
+                    modifier = Modifier,
                 )
             }
             CompositionLocalProvider(LocalLayoutDirection provides currentLayoutDirection) {
@@ -335,9 +327,7 @@ fun SeekTimecodes(
                     text = remainingText,
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.labelLarge,
-                    modifier =
-                        Modifier
-                            .padding(8.dp),
+                    modifier = Modifier,
                 )
             }
         }

@@ -10,7 +10,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import com.github.damontecres.wholphin.ui.PreviewTvSpec
+import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import org.jellyfin.sdk.model.api.TrickplayInfoDto
+import org.jellyfin.sdk.model.extensions.inWholeTicks
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The compact overlay shown during D-Pad seeking in trickplay mode.
@@ -40,7 +45,7 @@ fun DpadSeekOverlay(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(0.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             modifier = Modifier.fillMaxWidth(),
@@ -52,8 +57,7 @@ fun DpadSeekOverlay(
                 modifier =
                     Modifier
                         .align(Alignment.BottomStart)
-                        .offsetByPercent(xPercentage = seekProgressPercent)
-                        .padding(bottom = 8.dp),
+                        .offsetByPercent(xPercentage = seekProgressPercent),
             )
         }
         StaticSeekBarImpl(
@@ -66,6 +70,29 @@ fun DpadSeekOverlay(
             positionMs = seekPositionMs,
             durationMs = durationMs,
             modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@PreviewTvSpec
+@Composable
+fun PreviewDpadSeekOverlay() {
+    WholphinTheme {
+        DpadSeekOverlay(
+            player = PreviewPlayer(),
+            seekPositionMs = 45.minutes.inWholeMilliseconds,
+            trickplayInfo =
+                TrickplayInfoDto(
+                    width = 1280,
+                    height = 720,
+                    tileWidth = 1280,
+                    tileHeight = 720,
+                    thumbnailCount = 1,
+                    interval = 30.seconds.inWholeTicks.toInt(),
+                    bandwidth = 0,
+                ),
+            trickplayUrlFor = { "http://localhost" },
+            modifier = Modifier.padding(16.dp),
         )
     }
 }
