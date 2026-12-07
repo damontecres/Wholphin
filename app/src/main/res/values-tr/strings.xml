@@ -772,4 +772,18 @@
     <string name="level_6_2">6.2</string>
     <string name="avc_level">AVC / H.264 Level</string>
     <string name="hevc_level">HEVC / H.265 Level</string>
+    <string name="direct_play_invalid_dovi">Spesifikasyon dışı Dolby Vision\'ı doğrudan oynat</string>
+    <string name="direct_play_invalid_dovi_summary">Sunucu tarafından \'DOVIInvalid\' olarak işaretlenen Dolby Vision dosyalarını (ör. profil 8.6) doğrudan oynatır</string>
+    <string name="watch_indicator">İzlendi göstergesi</string>
+    <string name="watch_progress">İzleme ilerlemesi</string>
+    <string name="unwatched_count">İzlenmemiş öğe sayısı</string>
+    <string name="card_customization">Kart özelleştirme</string>
+    <string name="episode_number_text">Bölüm numarası</string>
+    <string name="season_number_text">Sezon numarası</string>
+    <string name="versions_title">Sürümler</string>
+    <string name="unwatched">İzlenmemiş</string>
+    <plurals name="filters">
+        <item quantity="one">%1$d Filtre</item>
+        <item quantity="other">%1$d Filtre</item>
+    </plurals>
 </resources>
