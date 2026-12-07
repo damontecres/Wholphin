@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.filter.DiscoverFilter
 import com.github.damontecres.wholphin.data.filter.DiscoverFilterBy
 import com.github.damontecres.wholphin.data.filter.DiscoverSort
@@ -28,10 +29,12 @@ import com.github.damontecres.wholphin.data.filter.DiscoverSortAndDirection
 import com.github.damontecres.wholphin.data.filter.FilterValueOption
 import com.github.damontecres.wholphin.data.filter.discoverMovieFilters
 import com.github.damontecres.wholphin.data.filter.discoverTvFilters
+import com.github.damontecres.wholphin.data.model.DiscoverDisplayInfo
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrPermission
 import com.github.damontecres.wholphin.data.model.hasPermission
 import com.github.damontecres.wholphin.services.FilterOptionCache
+import com.github.damontecres.wholphin.services.KeyValueService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrApi
 import com.github.damontecres.wholphin.services.SeerrServerRepository
@@ -41,6 +44,7 @@ import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.detail.CardGrid
 import com.github.damontecres.wholphin.ui.launchDefault
+import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
@@ -61,6 +65,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import timber.log.Timber
 
@@ -71,9 +76,11 @@ class DiscoverRequestViewModel
         @param:ApplicationContext private val context: Context,
         private val seerrService: SeerrService,
         private val seerrServerRepository: SeerrServerRepository,
+        private val serverRepository: ServerRepository,
         val navigationManager: NavigationManager,
         private val api: SeerrApi,
         private val filterOptionCache: FilterOptionCache,
+        private val keyValueService: KeyValueService,
         @Assisted val type: DiscoverRequestType,
         @Assisted startIndex: Int,
         @Assisted initialFilter: DiscoverFilter,
@@ -90,8 +97,25 @@ class DiscoverRequestViewModel
         private val _state = MutableStateFlow(DiscoverRequestState())
         val state: StateFlow<DiscoverRequestState> = _state
 
+        private val discoverDisplayKey = "discover_display_${type.name}"
+
         init {
             viewModelScope.launchDefault {
+                val displayInfo =
+                    if (type == DiscoverRequestType.DISCOVER_TV || type == DiscoverRequestType.DISCOVER_MOVIES) {
+                        val userId = serverRepository.currentUser?.id ?: return@launchDefault
+                        keyValueService
+                            .get(
+                                userId = userId,
+                                key = discoverDisplayKey,
+                                DiscoverDisplayInfo(
+                                    sort = DiscoverSortAndDirection(),
+                                    filter = DiscoverFilter(),
+                                ),
+                            ).firstOrNull()
+                    } else {
+                        null
+                    }
                 val (sortOptions, potentialFilterOptions) =
                     when (type) {
                         DiscoverRequestType.DISCOVER_TV -> DiscoverSort.entries.toList() to discoverTvFilters
@@ -103,13 +127,29 @@ class DiscoverRequestViewModel
                     }
                 val sortAndDirection =
                     when (type) {
-                        DiscoverRequestType.DISCOVER_TV -> DiscoverSortAndDirection()
-                        DiscoverRequestType.DISCOVER_MOVIES -> DiscoverSortAndDirection()
-                        DiscoverRequestType.TRENDING -> DiscoverSortAndDirection()
-                        DiscoverRequestType.UPCOMING_TV -> DiscoverSortAndDirection()
-                        DiscoverRequestType.UPCOMING_MOVIES -> DiscoverSortAndDirection()
-                        DiscoverRequestType.UNKNOWN -> DiscoverSortAndDirection()
+                        DiscoverRequestType.DISCOVER_TV,
+                        DiscoverRequestType.DISCOVER_MOVIES,
+                        -> displayInfo?.sort ?: DiscoverSortAndDirection()
+
+                        DiscoverRequestType.TRENDING,
+                        DiscoverRequestType.UPCOMING_TV,
+                        DiscoverRequestType.UPCOMING_MOVIES,
+                        DiscoverRequestType.UNKNOWN,
+                        -> DiscoverSortAndDirection()
                     }
+                val filter =
+                    when (type) {
+                        DiscoverRequestType.DISCOVER_TV,
+                        DiscoverRequestType.DISCOVER_MOVIES,
+                        -> displayInfo?.filter ?: initialFilter
+
+                        DiscoverRequestType.TRENDING,
+                        DiscoverRequestType.UPCOMING_TV,
+                        DiscoverRequestType.UPCOMING_MOVIES,
+                        DiscoverRequestType.UNKNOWN,
+                        -> initialFilter
+                    }
+
                 val filterOptions =
                     if (potentialFilterOptions.isNotEmpty()) {
                         // If the initial filter includes filtering (eg genres), then don't allow for changing it
@@ -123,9 +163,10 @@ class DiscoverRequestViewModel
                         sortOptions = sortOptions,
                         filterOptions = filterOptions,
                         sortAndDirection = sortAndDirection,
+                        filter = filter,
                     )
                 }
-                fetchData(sortAndDirection, initialFilter, startIndex)
+                fetchData(sortAndDirection, filter, startIndex)
             }
         }
 
@@ -231,6 +272,7 @@ class DiscoverRequestViewModel
         fun onSortChange(newSort: DiscoverSortAndDirection) {
             viewModelScope.launchDefault {
                 _state.update { it.copy(startIndex = 0) }
+                updateSortAndFilter(newSort, state.value.filter)
                 fetchData(newSort, state.value.filter)
             }
         }
@@ -238,7 +280,21 @@ class DiscoverRequestViewModel
         fun onFilterChange(newFilter: DiscoverFilter) {
             viewModelScope.launchDefault {
                 _state.update { it.copy(startIndex = 0) }
+                updateSortAndFilter(state.value.sortAndDirection, newFilter)
                 fetchData(state.value.sortAndDirection, newFilter)
+            }
+        }
+
+        private fun updateSortAndFilter(
+            newSort: DiscoverSortAndDirection,
+            newFilter: DiscoverFilter,
+        ) {
+            viewModelScope.launchIO {
+                if (type == DiscoverRequestType.DISCOVER_TV || type == DiscoverRequestType.DISCOVER_MOVIES) {
+                    val userId = serverRepository.currentUser?.id ?: return@launchIO
+                    val displayInfo = DiscoverDisplayInfo(newSort, newFilter)
+                    keyValueService.save(userId, discoverDisplayKey, displayInfo)
+                }
             }
         }
 
