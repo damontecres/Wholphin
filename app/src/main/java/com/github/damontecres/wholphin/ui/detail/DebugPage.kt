@@ -15,7 +15,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalGridApi
 import androidx.compose.foundation.layout.Grid
 import androidx.compose.foundation.layout.GridFlow
 import androidx.compose.foundation.layout.GridTrackSize
@@ -416,7 +415,6 @@ val AudioDeviceInfo.details: String
             "productName=$productName, address=$addressStr)"
     }
 
-@OptIn(ExperimentalGridApi::class)
 @Composable
 fun DebugPage(
     preferences: UserPreferences,
