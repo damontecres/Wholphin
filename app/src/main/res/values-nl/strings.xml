@@ -665,4 +665,13 @@
     <string name="d_pad_seek_mode_title">"D-pad  zoekbalk"</string>
     <string name="override_user_profile_settings_summary">Overschrijf je gebruikersprofielinstellingen vanaf de server</string>
     <string name="max_resolution">Maximale resolutie voor transcoderen</string>
+    <string name="time_left">Nog %1$s</string>
+    <string name="unavailable">Niet beschikbaar</string>
+    <string name="versions_title">Versies</string>
+    <string name="unwatched">Niet gekeken</string>
+    <string name="books">Boeken</string>
+    <string name="artist_source">Bron artiest</string>
+    <string name="any_language">Elke taal</string>
+    <string name="episode_number_text">Aflevering nummer</string>
+    <string name="user">Gebruiker</string>
 </resources>
