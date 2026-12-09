@@ -739,4 +739,27 @@
     <string name="dolby_vision_invalid">杜比视界无效</string>
     <string name="direct_play_invalid_dovi">直接播放不合规的杜比视界</string>
     <string name="direct_play_invalid_dovi_summary">直接播放被服务器标记为“DOVIInvalid”的杜比视界文件，例如 pgrofile 8.6</string>
+    <string name="season_number_short">第%1$d季</string>
+    <string name="watch_indicator">已观看标记</string>
+    <string name="watch_progress">观看进度</string>
+    <string name="unwatched_count">未观看数量</string>
+    <string name="card_customization">卡片自定义</string>
+    <string name="episode_number_text">集数</string>
+    <string name="season_number_text">季数</string>
+    <string name="versions_title">版本</string>
+    <string name="unwatched">未观看</string>
+    <string name="level_4_0">4.0</string>
+    <string name="level_4_1">4.1</string>
+    <string name="level_4_2">4.2</string>
+    <string name="level_5_0">5.0</string>
+    <string name="level_5_1">5.1</string>
+    <string name="level_5_2">5.2</string>
+    <string name="level_6_0">6.0</string>
+    <string name="level_6_1">6.1</string>
+    <string name="level_6_2">6.2</string>
+    <string name="avc_level">AVC / H.264 级别</string>
+    <string name="hevc_level">HEVC / H.265 级别</string>
+    <plurals name="filters">
+        <item quantity="other">%1$d 筛选</item>
+    </plurals>
 </resources>
