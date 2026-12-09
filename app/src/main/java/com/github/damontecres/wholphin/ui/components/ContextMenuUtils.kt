@@ -13,7 +13,7 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.UserPreferences
-import com.github.damontecres.wholphin.ui.data.AddPlaylistViewModel
+import com.github.damontecres.wholphin.ui.data.AddToPlaylistViewModel
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialog
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialogInfo
 import com.github.damontecres.wholphin.ui.detail.PlaylistDialog
@@ -51,9 +51,9 @@ class ContextMenuUtils(
      * Composes the context menu when needed
      */
     @Composable
-    fun Compose(playlistViewModel: AddPlaylistViewModel = hiltViewModel()) {
+    fun Compose(playlistViewModel: AddToPlaylistViewModel = hiltViewModel()) {
         var overviewDialog by remember { mutableStateOf<ItemDetailsDialogInfo?>(null) }
-        var showPlaylistDialog by remember { mutableStateOf<Optional<UUID>>(Optional.absent()) }
+        var showPlaylistDialog by remember { mutableStateOf<UUID?>(null) }
         val playlistState by playlistViewModel.playlistState.collectAsState()
 
         overviewDialog?.let { info ->
@@ -76,7 +76,7 @@ class ContextMenuUtils(
                         },
                         onClickAddPlaylist = { itemId ->
                             playlistViewModel.loadPlaylists()
-                            showPlaylistDialog.makePresent(itemId)
+                            showPlaylistDialog = itemId
                         },
                         onSendMediaInfo = provider::sendReportFor,
                         onDeleteItem = { provider.deleteItem(position, it) },
@@ -114,19 +114,19 @@ class ContextMenuUtils(
                 preferredSubtitleLanguage = null,
             )
         }
-        showPlaylistDialog.compose { itemId ->
+        showPlaylistDialog?.let { itemId ->
             PlaylistDialog(
                 title = stringResource(R.string.add_to_playlist),
                 state = playlistState,
-                onDismissRequest = { showPlaylistDialog.makeAbsent() },
+                onDismissRequest = { showPlaylistDialog = null },
                 onClick = {
                     playlistViewModel.addToPlaylist(it.id, itemId)
-                    showPlaylistDialog.makeAbsent()
+                    showPlaylistDialog = null
                 },
                 createEnabled = true,
                 onCreatePlaylist = {
                     playlistViewModel.createPlaylistAndAddItem(it, itemId)
-                    showPlaylistDialog.makeAbsent()
+                    showPlaylistDialog = null
                 },
                 onSearch = playlistViewModel::loadPlaylists,
                 elevation = 3.dp,
