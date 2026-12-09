@@ -25,6 +25,7 @@ import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.ThemeSongPlayer
 import com.github.damontecres.wholphin.services.TrailerService
+import com.github.damontecres.wholphin.services.UserDataService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
 import com.github.damontecres.wholphin.ui.ItemRowFields
@@ -102,6 +103,7 @@ class SeriesViewModel
         private val backdropService: BackdropService,
         private val seerrService: SeerrService,
         private val mediaManagementService: MediaManagementService,
+        private val userDataService: UserDataService,
         @Assisted val seriesId: UUID,
         @Assisted val seasonEpisodeIds: SeasonEpisodeIds?,
         @Assisted val seriesPageType: SeriesPageType,
@@ -303,6 +305,27 @@ class SeriesViewModel
                         }
                     }.catch { ex ->
                         Timber.e(ex, "Error refreshing after deleted item")
+                    }.launchIn(viewModelScope)
+                // Played state and progress changed elsewhere, e.g. an episode was played
+                userDataService.userDataFlow
+                    .onEach { update ->
+                        // Errors must not end the collection
+                        try {
+                            withContext(WholphinDispatchers.IO) {
+                                (state.value.episodes as? EpisodeList.Success)?.let { eps ->
+                                    eps.episodes.applyUserData(update)
+                                    _state.update { it.copy(episodes = eps) }
+                                }
+                            }
+                            if (update.seriesId == seriesId || update.itemId == seriesId) {
+                                // Played counts of the series and its seasons
+                                updateSeries()
+                            }
+                        } catch (ex: CancellationException) {
+                            throw ex
+                        } catch (ex: Exception) {
+                            Timber.e(ex, "Error applying user data update")
+                        }
                     }.launchIn(viewModelScope)
             }
         }
