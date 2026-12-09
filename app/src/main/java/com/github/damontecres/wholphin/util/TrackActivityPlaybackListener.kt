@@ -31,6 +31,7 @@ import kotlin.time.Duration.Companion.seconds
 class TrackActivityPlaybackListener(
     private val api: ApiClient,
     private val player: Player,
+    private val onStopped: suspend (itemId: UUID) -> Unit = {},
     private val getState: () -> PlaybackItemState?,
 ) : Player.Listener {
     private val coroutineScope = CoroutineScope(WholphinDispatchers.Main)
@@ -96,6 +97,9 @@ class TrackActivityPlaybackListener(
                         liveStreamId = state.liveStreamId,
                     ),
                 )
+                // Only after the stop report completed, so the server has the final state. This
+                // scope is not tied to the player page, so it also runs after leaving playback.
+                onStopped.invoke(state.itemId)
             }
         }
     }
