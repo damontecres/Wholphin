@@ -267,8 +267,7 @@ class TestSeerr {
                                 ),
                         ),
                     ),
-                imageBaseUrl = "https://image.tmdb.org",
-                    streamingRegion = "US",
+                imageBaseUrl = "https://image.tmdb.org", streamingRegion = "US",
             )
 
         assertEquals(1, displays.size)

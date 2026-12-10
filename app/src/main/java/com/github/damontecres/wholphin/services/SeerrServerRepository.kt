@@ -97,7 +97,6 @@ class SeerrServerRepository
                         ),
                 )
             }
-
         }
 
         suspend fun addAndChangeServer(
