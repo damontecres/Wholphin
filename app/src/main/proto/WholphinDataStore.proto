@@ -159,6 +159,7 @@ message SubtitlePreferences{
   int32 edge_thickness = 12;
   int32 image_subtitle_opacity = 13;
   bool use_separate_hdr = 14;
+  int32 image_subtitle_scale = 15;
 }
 
 message LiveTvPreferences {
