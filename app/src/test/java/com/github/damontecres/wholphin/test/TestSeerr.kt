@@ -10,7 +10,6 @@ import com.github.damontecres.wholphin.ui.setup.seerr.migrateSeerrUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.util.Locale
 
 class TestSeerr {
     @Test
@@ -178,12 +177,12 @@ class TestSeerr {
     }
 
     @Test
-    fun `Select watch provider region prefers the requested locale`() {
+    fun `Select watch provider region prefers the Seerr streaming region`() {
         val selected =
             listOf(
                 WatchProviders(iso31661 = "US"),
                 WatchProviders(iso31661 = "CA"),
-            ).selectWatchProviderRegion(Locale.CANADA)
+            ).selectWatchProviderRegion("CA")
 
         assertEquals("CA", selected?.iso31661)
     }
@@ -194,7 +193,18 @@ class TestSeerr {
             listOf(
                 WatchProviders(iso31661 = "US"),
                 WatchProviders(iso31661 = "CA"),
-            ).selectWatchProviderRegion(Locale.UK)
+            ).selectWatchProviderRegion("GB")
+
+        assertEquals("US", selected?.iso31661)
+    }
+
+    @Test
+    fun `Select watch provider region falls back to US when streaming region is null`() {
+        val selected =
+            listOf(
+                WatchProviders(iso31661 = "US"),
+                WatchProviders(iso31661 = "CA"),
+            ).selectWatchProviderRegion(null)
 
         assertEquals("US", selected?.iso31661)
     }
@@ -205,15 +215,15 @@ class TestSeerr {
             listOf(
                 WatchProviders(iso31661 = "CA"),
                 WatchProviders(iso31661 = "GB"),
-            ).selectWatchProviderRegion(Locale.JAPAN)
+            ).selectWatchProviderRegion("JP")
 
         assertEquals("CA", selected?.iso31661)
     }
 
     @Test
     fun `Select watch provider region returns null when no regions exist`() {
-        assertNull(emptyList<WatchProviders>().selectWatchProviderRegion(Locale.US))
-        assertNull(null.selectWatchProviderRegion(Locale.US))
+        assertNull(emptyList<WatchProviders>().selectWatchProviderRegion("US"))
+        assertNull(null.selectWatchProviderRegion("US"))
     }
 
     @Test
@@ -258,6 +268,7 @@ class TestSeerr {
                         ),
                     ),
                 imageBaseUrl = "https://image.tmdb.org",
+                    streamingRegion = "US",
             )
 
         assertEquals(1, displays.size)

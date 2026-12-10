@@ -133,6 +133,8 @@ components:
           type: integer
           example: 5
           readOnly: true
+        settings:
+          $ref: '#/components/schemas/UserSettings'
       required:
         - id
     UserSettings:
@@ -712,6 +714,9 @@ components:
           type: boolean
         cacheImages:
           type: boolean
+        streamingRegion:
+          type: string
+          nullable: true
     MovieResult:
       type: object
       required:

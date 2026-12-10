@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.firstOrNull
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
-import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -239,7 +238,7 @@ class SeerrService
                     "https://image.tmdb.org"
                 }
 
-            return mapWatchProviderDisplays(providers, base)
+            return mapWatchProviderDisplays(providers, base, current.streamingRegion)
         }
 
         suspend fun getProfilesAndFolders(type: SeerrItemType): SeerrRequestData {
@@ -515,17 +514,18 @@ class SeerrService
     }
 
 /**
- * Select the most appropriate watch-provider region for the supplied locale.
+ * Select the most appropriate watch-provider region for the supplied Seerr streaming region.
  *
- * The locale's country is preferred, followed by the US region and then the first available
+ * The supplied region is preferred, followed by the US region and then the first available
  * region. Returns null when no watch-provider regions are available.
  */
 internal fun mapWatchProviderDisplays(
     providers: List<WatchProviders>?,
     imageBaseUrl: String,
+    streamingRegion: String?,
 ): List<WatchProviderDisplay> =
     providers
-        .selectWatchProviderRegion()
+        .selectWatchProviderRegion(streamingRegion)
         ?.flatrate
         .orEmpty()
         .mapNotNull { provider ->
@@ -538,12 +538,12 @@ internal fun mapWatchProviderDisplays(
             )
         }.distinctBy { it.logoUrl }
 
-fun List<WatchProviders>?.selectWatchProviderRegion(locale: Locale = Locale.getDefault()): WatchProviders? {
+fun List<WatchProviders>?.selectWatchProviderRegion(streamingRegion: String?): WatchProviders? {
     val regions = orEmpty()
-    val country = locale.country.takeIf { it.isNotBlank() }
+    val country = streamingRegion?.takeIf { it.isNotBlank() }
 
     return regions.firstOrNull { it.iso31661.equals(country, ignoreCase = true) }
-        ?: regions.firstOrNull { it.iso31661.equals(Locale.US.country, ignoreCase = true) }
+        ?: regions.firstOrNull { it.iso31661.equals("US", ignoreCase = true) }
         ?: regions.firstOrNull()
 }
 
