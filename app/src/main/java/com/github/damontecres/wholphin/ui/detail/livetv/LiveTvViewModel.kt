@@ -26,11 +26,13 @@ import com.github.damontecres.wholphin.ui.formatSeasonEpisode
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
+import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.roundMinutes
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -43,8 +45,10 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.liveTvApi
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -185,9 +189,9 @@ class LiveTvViewModel
         /**
          * Creates a list of [LocalDateTime] for each hour from now
          */
-        private fun buildGuideTimes() =
+        private fun buildGuideTimes(now: LocalDateTime = LocalDateTime.now()) =
             buildList {
-                val start = LocalDateTime.now().roundDownToHalfHour()
+                val start = now.roundDownToHalfHour()
                 add(start)
                 if (start.minute == 30) {
                     add(start.plusMinutes(30))
@@ -220,11 +224,13 @@ class LiveTvViewModel
          * @param guideStart The start timestamp to fetch from
          * @param channels The full list of channels
          * @param channelIndices The indices of which channels to fetch programs for
+         * @param newGuideTimes If set, replaces the guide times along with the programs, which must start at [guideStart]
          */
         private suspend fun fetchPrograms(
             guideStart: LocalDateTime,
             channels: List<TvChannel>,
             channelIndices: IntRange,
+            newGuideTimes: List<LocalDateTime>? = null,
         ) = mutex.withLock {
             val maxStartDate = guideStart.plusHours(MAX_HOURS).minusMinutes(1)
             val minEndDate = guideStart.plusMinutes(1L)
@@ -421,7 +427,10 @@ class LiveTvViewModel
                     )
             Timber.d("Got ${fetchedPrograms.size} programs & ${finalProgramList.size} total programs")
             _state.update {
+                // Loading more channels for a guide start that a reload has since replaced
+                if (newGuideTimes == null && guideStart != it.guideTimes.firstOrNull()) return@update it
                 it.copy(
+                    guideTimes = newGuideTimes ?: it.guideTimes,
                     channelProgramCount = channelProgramCount,
                     programs =
                         FetchedPrograms(
@@ -431,6 +440,89 @@ class LiveTvViewModel
                         ),
                 )
             }
+        }
+
+        private var returnToChannel: UUID? = null
+        private var reloadJob: Job? = null
+        private val reloadMutex = Mutex()
+
+        // The last channel row focused in the guide. Set on the main thread, read in the background
+        @Volatile
+        private var lastFocusedRow = 0
+
+        /**
+         * Plays a channel, remembering it so the guide can return to it, see [onGuideShown]
+         */
+        fun watchChannel(channelId: UUID) {
+            returnToChannel = channelId
+            navigationManager.navigateTo(
+                Destination.Playback(
+                    itemId = channelId,
+                    positionMs = 0L,
+                ),
+            )
+        }
+
+        /**
+         * Called when the guide is shown, when the app comes back (eg the TV is turned on), and at each half hour while
+         * it's on screen, see [GuideTimeKeeper]. Reloads the guide if the time has moved on since it loaded, which also
+         * retries a reload that failed. After returning from watching a channel, goes to the current time on that
+         * channel, like a cable box.
+         *
+         * The jump happens right away in the guide as it is, never when a reload finishes, so a slow reload can't
+         * move focus after the user has moved on. A reload only changes the guide's times, and the guide keeps focus
+         * at the same clock time.
+         *
+         * @param now The current time, for tests
+         */
+        fun onGuideShown(
+            now: LocalDateTime = LocalDateTime.now(),
+            appResumed: Boolean = false,
+        ) {
+            val state = state.value
+            if (state.loading !is LoadingState.Success) return
+            val channelId = returnToChannel
+            returnToChannel = null
+            // The watched channel, or when the app comes back (eg the TV is turned on) the last focused one
+            val row =
+                channelId?.let { id -> state.channels.indexOfFirst { it.id == id } }?.takeIf { it >= 0 }
+                    ?: lastFocusedRow.takeIf { appResumed && it in state.channels.indices }
+            if (row != null) {
+                onFocusChannel(RowColumn(row, 0))
+                _state.update { it.copy(jumpToRow = row) }
+            }
+            val guideStart = now.roundDownToHalfHour()
+            // Stop a reload for an earlier return. It may be too far along to stop, eg its response is arriving
+            reloadJob?.cancel()
+            reloadJob =
+                viewModelScope.launchIO {
+                    // One reload at a time, so this checks the guide's times only once any earlier reload has finished
+                    reloadMutex.withLock {
+                        val current = this@LiveTvViewModel.state.value
+                        if (current.guideTimes.firstOrNull() == guideStart) return@launchIO
+                        // Time has moved on, so reload the guide from now around where the user is
+                        focusLoadingJob?.cancel()
+                        val centerRow = row ?: lastFocusedRow.coerceIn(0, (current.channels.size - 1).coerceAtLeast(0))
+                        _state.update { it.copy(refreshing = true) }
+                        try {
+                            val guideTimes = buildGuideTimes(now)
+                            val fetchRange =
+                                (centerRow - range).coerceAtLeast(0)..<(centerRow + range).coerceAtMost(current.channels.size)
+                            fetchPrograms(guideTimes.first(), current.channels, fetchRange, guideTimes)
+                        } catch (ex: CancellationException) {
+                            throw ex
+                        } catch (ex: Exception) {
+                            // Keep the guide as it was. It's still behind the time, so the next check tries again
+                            Timber.e(ex, "Error refreshing guide")
+                        } finally {
+                            _state.update { it.copy(refreshing = false) }
+                        }
+                    }
+                }
+        }
+
+        fun onJumpHandled() {
+            _state.update { it.copy(jumpToRow = null) }
         }
 
         fun fetchProgramForDialog(programId: UUID) {
@@ -496,6 +588,7 @@ class LiveTvViewModel
          * This determines if more programs/channels should be fetched based on the current position
          */
         fun onFocusChannel(position: RowColumn) {
+            lastFocusedRow = position.row
             val state = state.value
             val channels = state.channels
             val fetchedRange = state.programs.range
@@ -527,12 +620,18 @@ class LiveTvViewModel
             // If current channel  is not within +/- range
             // And the potential new fetch range is not wholly within the current (eg not near the top or bottom)
             // Fetch new data
-            if (position.row !in testRange && !newFetchRange.within(fetchedRange)) {
+            // Or if the channel isn't loaded, eg Back went to the top after scrolling far down
+            if (position.row !in fetchedRange || (position.row !in testRange && !newFetchRange.within(fetchedRange))) {
                 Timber.v("Loading more programs for channels $newFetchRange")
                 focusLoadingJob?.cancel()
                 focusLoadingJob =
                     viewModelScope.launchIO {
                         refreshPrograms(channels, newFetchRange)
+                        // Focus may have moved somewhere this didn't load, eg Back to the top. On the main thread, where
+                        // focus changes, so a newer one isn't overwritten. Not after an error, which would repeat.
+                        if (isActive && this@LiveTvViewModel.state.value.loading is LoadingState.Success) {
+                            withContext(WholphinDispatchers.Main) { onFocusChannel(RowColumn(lastFocusedRow, 0)) }
+                        }
                     }
             }
         }
@@ -575,6 +674,7 @@ data class LiveTvState(
     val channels: List<TvChannel> = emptyList(),
     val channelProgramCount: Map<UUID, Int> = emptyMap(),
     val programs: FetchedPrograms = FetchedPrograms(),
+    val jumpToRow: Int? = null,
 )
 
 data class ProgramDialogState(
