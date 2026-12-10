@@ -212,6 +212,8 @@ fun formatBytes(
 
 fun formatBitrate(bitrate: Int) = formatBytes(bitrate.toLong(), byteRateSuffixes, 1000)
 
+fun formatBitrate(bitrate: Long) = formatBytes(bitrate, byteRateSuffixes, 1000)
+
 fun formatMaxBitrate(bitrate: Long) =
     if (bitrate < MEGA_BIT) {
         "${bitrate / 1024} kbps"
