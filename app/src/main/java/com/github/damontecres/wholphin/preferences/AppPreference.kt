@@ -1119,6 +1119,50 @@ sealed interface AppPreference<Pref, T> {
                 summaryOn = R.string.enabled,
                 summaryOff = R.string.disabled,
             )
+        val LiveTvDpadZap =
+            AppChoicePreference<AppPreferences, LiveTvDpadZapMode>(
+                title = R.string.live_tv_dpad_zap_mode,
+                defaultValue = LiveTvDpadZapMode.LIVE_TV_ZAP_UP_DOWN,
+                getter = { it.interfacePreferences.liveTvPreferences.dpadZapMode },
+                setter = { prefs, value ->
+                    prefs.updateLiveTvPreferences { dpadZapMode = value }
+                },
+                displayValues = R.array.live_tv_dpad_zap_options,
+                indexToValue = {
+                    when (it) {
+                        1 -> LiveTvDpadZapMode.LIVE_TV_ZAP_DISABLED
+                        else -> LiveTvDpadZapMode.LIVE_TV_ZAP_UP_DOWN
+                    }
+                },
+                valueToIndex = {
+                    when (it) {
+                        LiveTvDpadZapMode.LIVE_TV_ZAP_DISABLED -> 1
+                        LiveTvDpadZapMode.LIVE_TV_ZAP_UP_DOWN,
+                        LiveTvDpadZapMode.UNRECOGNIZED,
+                        -> 0
+                    }
+                },
+            )
+
+        val LiveTvZapDelay =
+            AppChoicePreference<AppPreferences, Int>(
+                title = R.string.live_tv_zap_delay,
+                defaultValue = LIVE_TV_ZAP_DELAY_OPTIONS_MS[1],
+                getter = {
+                    it.interfacePreferences.liveTvPreferences.zapDelayMs
+                        .takeIf { ms -> ms > 0 } ?: LIVE_TV_ZAP_DELAY_OPTIONS_MS[1]
+                },
+                setter = { prefs, value ->
+                    prefs.updateLiveTvPreferences { zapDelayMs = value }
+                },
+                displayValues = R.array.live_tv_zap_delay_options,
+                indexToValue = { LIVE_TV_ZAP_DELAY_OPTIONS_MS.getOrElse(it) { LIVE_TV_ZAP_DELAY_OPTIONS_MS[1] } },
+                valueToIndex = {
+                    LIVE_TV_ZAP_DELAY_OPTIONS_MS
+                        .indexOfFirst { ms -> ms >= it }
+                        .takeIf { i -> i >= 0 } ?: LIVE_TV_ZAP_DELAY_OPTIONS_MS.lastIndex
+                },
+            )
 
         val SeerrIntegration =
             AppClickablePreference<AppPreferences>(
@@ -1427,6 +1471,8 @@ val liveTvPreferences =
         AppPreference.LiveTvFavoriteChannelsBeginning,
         AppPreference.LiveTvChannelSortByWatched,
         AppPreference.LiveTvColorCodePrograms,
+        AppPreference.LiveTvDpadZap,
+        AppPreference.LiveTvZapDelay,
     )
 
 val screensaverPreferences =

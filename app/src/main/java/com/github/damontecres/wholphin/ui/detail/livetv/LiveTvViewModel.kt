@@ -52,8 +52,6 @@ import org.jellyfin.sdk.model.api.GetProgramsDto
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemSortBy
-import org.jellyfin.sdk.model.api.SortOrder
-import org.jellyfin.sdk.model.api.request.GetLiveTvChannelsRequest
 import org.jellyfin.sdk.model.extensions.ticks
 import timber.log.Timber
 import java.time.LocalDateTime
@@ -121,28 +119,15 @@ class LiveTvViewModel
                     val guideTimes = buildGuideTimes()
                     _state.update { it.copy(guideTimes = guideTimes) }
                     val guideStart = guideTimes.first()
-                    val channelData by api.liveTvApi.getLiveTvChannels(
-                        GetLiveTvChannelsRequest(
-                            startIndex = 0,
+                    val channelItems =
+                        liveTvService.getChannels(
                             userId = serverRepository.currentUser?.id,
-                            enableFavoriteSorting = favoriteChannelsAtBeginning,
-                            sortBy =
-                                if (sortByRecentlyWatched) {
-                                    listOf(ItemSortBy.DATE_PLAYED)
-                                } else {
-                                    null
-                                },
-                            sortOrder =
-                                if (sortByRecentlyWatched) {
-                                    SortOrder.DESCENDING
-                                } else {
-                                    null
-                                },
+                            sortByRecentlyWatched = sortByRecentlyWatched,
+                            favoriteChannelsAtBeginning = favoriteChannelsAtBeginning,
                             addCurrentProgram = false,
-                        ),
-                    )
+                        )
                     val channels =
-                        channelData.items
+                        channelItems
                             .map {
                                 TvChannel(
                                     id = it.id,
