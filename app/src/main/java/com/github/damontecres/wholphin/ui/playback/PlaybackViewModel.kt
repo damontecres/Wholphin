@@ -195,14 +195,14 @@ class PlaybackViewModel
         private var subscribeJob: Job? = null
         private val mpvAnalyticsListener =
             MpvAnalyticsListener(
-                onBitrateUpdate = { bitsPerSecond, average ->
-                    Timber.v("onBitrateUpdate: %s, avg=%s", bitsPerSecond, average)
+                onBitrateUpdate = { bitsPerSecond ->
+                    Timber.v("onBitrateUpdate: %s", bitsPerSecond)
                     _state.update {
                         it.copy(
                             analyticsState =
                                 it.analyticsState.copy(
                                     bitrate = formatBitrate(bitsPerSecond),
-                                    bitrateEstimate = formatBitrate(average.roundToLong()),
+                                    bitrateEstimate = "N/A",
                                 ),
                         )
                     }

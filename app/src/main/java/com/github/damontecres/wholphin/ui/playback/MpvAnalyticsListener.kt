@@ -3,7 +3,7 @@ package com.github.damontecres.wholphin.ui.playback
 import com.github.damontecres.wholphin.mpv.MPVLib
 
 class MpvAnalyticsListener(
-    private val onBitrateUpdate: (Long, Double) -> Unit,
+    private val onBitrateUpdate: (Long) -> Unit,
     private val onDroppedFrameUpdate: (Long) -> Unit,
 ) : MPVLib.EventObserver {
     private var initialized: Boolean = false
@@ -12,13 +12,10 @@ class MpvAnalyticsListener(
     private var audioBitrate: Long = 0L
     private var subBitrate: Long = 0L
 
-    private val average = RollingAverage()
-
     fun init() {
         videoBitrate = 0
         audioBitrate = 0
         subBitrate = 0
-        average.reset()
 
         if (!initialized) {
             MPVLib.addObserver(this)
@@ -32,8 +29,7 @@ class MpvAnalyticsListener(
 
     private fun notifyBitrate() {
         val bitrate = videoBitrate + audioBitrate + subBitrate
-        val avg = average.update(bitrate)
-        onBitrateUpdate.invoke(bitrate, avg)
+        onBitrateUpdate.invoke(bitrate)
     }
 
     fun release() {
@@ -103,22 +99,4 @@ class MpvAnalyticsListener(
     ) {
         // no-op
     }
-}
-
-private class RollingAverage(
-    private val numberOfValues: Int = 25,
-) {
-    private var sum: Long = 0
-    private val values = ArrayDeque<Long>(numberOfValues)
-
-    fun update(newValue: Long): Double {
-        while (values.size >= numberOfValues) {
-            sum -= values.removeFirst()
-        }
-        values.addLast(newValue)
-        sum += newValue
-        return sum.toDouble() / values.size
-    }
-
-    fun reset() = values.clear()
 }
