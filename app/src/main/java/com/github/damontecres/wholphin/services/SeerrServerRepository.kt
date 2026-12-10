@@ -80,10 +80,21 @@ class SeerrServerRepository
             userConfig: SeerrUserConfig,
         ) {
             val publicSettings = seerrApi.api.settingsApi.settingsPublicGet()
+            val streamingRegion =
+                userConfig.settings?.streamingRegion?.takeIf { it.isNotBlank() }
+                    ?: publicSettings.streamingRegion?.takeIf { it.isNotBlank() }
             _connection.update {
                 it.copy(
                     connection =
-                        SeerrConnectionStatus.Success(CurrentSeerr(server, user, userConfig, publicSettings)),
+                        SeerrConnectionStatus.Success(
+                            CurrentSeerr(
+                                server = server,
+                                user = user,
+                                config = userConfig,
+                                serverConfig = publicSettings,
+                                streamingRegion = streamingRegion,
+                            ),
+                        ),
                 )
             }
         }
@@ -288,6 +299,7 @@ data class CurrentSeerr(
     val user: SeerrUser,
     val config: SeerrUserConfig,
     val serverConfig: PublicSettings,
+    val streamingRegion: String?,
 ) {
     val requestMovieEnabled: Boolean
         get() = config.hasPermission(SeerrPermission.REQUEST_MOVIE)
