@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -51,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -549,7 +549,7 @@ fun NavDrawer(
                                     IconNavItem(
                                         text = stringResource(R.string.syncplay),
                                         subtext = syncPlayGroup?.groupName,
-                                        icon = Icons.Default.Person,
+                                        icon = ImageVector.vectorResource(R.drawable.baseline_groups_24),
                                         selected = false,
                                         drawerOpen = isOpen,
                                         interactionSource = interactionSource,
