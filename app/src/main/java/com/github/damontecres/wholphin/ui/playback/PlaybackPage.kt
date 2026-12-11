@@ -405,14 +405,19 @@ fun PlaybackPageContent(
             }
 
             if (syncPlayGroup != null) {
-                SyncPlayIndicator(
-                    group = syncPlayGroup!!,
-                    state = syncPlayGroupState,
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopStart)
-                            .padding(16.dp),
-                )
+                // Only show the indicator while the playback controls are visible
+                AnimatedVisibility(
+                    visible = controllerViewState.controlsVisible,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.TopCenter),
+                ) {
+                    SyncPlayIndicator(
+                        group = syncPlayGroup!!,
+                        state = syncPlayGroupState,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             }
 
             AnimatedVisibility(
