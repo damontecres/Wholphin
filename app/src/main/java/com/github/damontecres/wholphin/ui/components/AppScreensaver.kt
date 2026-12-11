@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.core.DataStore
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -60,7 +60,12 @@ import com.github.damontecres.wholphin.ui.CrossFadeFactory
 import com.github.damontecres.wholphin.ui.nav.TOP_SCRIM_ALPHA
 import com.github.damontecres.wholphin.ui.nav.TOP_SCRIM_END_FRACTION
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -72,7 +77,15 @@ class ScreensaverViewModel
         private val screensaverService: ScreensaverService,
         val preferencesDataStore: DataStore<AppPreferences>,
     ) : ViewModel() {
-        val currentItem = screensaverService.createItemFlow(viewModelScope)
+        // The exit animation can still be composed when the activity wakes up.
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val currentItem =
+            screensaverService.state
+                .map { it.show }
+                .distinctUntilChanged()
+                .flatMapLatest { show ->
+                    if (show) screensaverService.createItemFlow(viewModelScope) else emptyFlow()
+                }
     }
 
 sealed interface ScreensaverItem {
@@ -96,7 +109,7 @@ fun AppScreensaver(
     modifier: Modifier = Modifier,
     viewModel: ScreensaverViewModel = hiltViewModel(),
 ) {
-    val currentItem by viewModel.currentItem.collectAsState(null)
+    val currentItem by viewModel.currentItem.collectAsStateWithLifecycle(initialValue = null)
     AppScreensaverContent(
         currentItem = currentItem,
         showClock = prefs.interfacePreferences.screensaverPreference.showClock,

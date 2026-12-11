@@ -165,6 +165,7 @@ class MainActivity : AppCompatActivity() {
         instance = this
         Timber.i("MainActivity.onCreate: savedInstanceState is null=${savedInstanceState == null}")
         lifecycle.addObserver(playbackLifecycleObserver)
+        lifecycle.addObserver(screensaverService)
 
         val backStackStr = savedInstanceState?.getString(KEY_BACK_STACK)
         val restoredBackStack =
@@ -288,7 +289,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (screensaverService.state.value.run { show || showDim }) {
-            screensaverService.stop(false)
+            screensaverService.stop()
             screensaverService.pulse()
             return true
         } else {
@@ -301,9 +302,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         Timber.d("onResume")
         viewModel.appResume()
-        lifecycleScope.launchDefault {
-            screensaverService.pulse()
-        }
+        screensaverService.pulse()
     }
 
     override fun onRestart() {
@@ -323,7 +322,6 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         Timber.d("onStop")
-        screensaverService.stop(true)
         tvProviderSchedulerService.launchOneTimeRefresh()
     }
 
