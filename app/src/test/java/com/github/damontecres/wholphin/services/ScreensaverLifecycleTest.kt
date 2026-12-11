@@ -4,19 +4,25 @@ import androidx.lifecycle.LifecycleOwner
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.preferences.updateScreensaverPreferences
+import com.github.damontecres.wholphin.ui.components.ScreensaverItem
+import com.github.damontecres.wholphin.ui.components.ScreensaverViewModel
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
 import com.github.damontecres.wholphin.util.reset
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -55,12 +61,20 @@ class ScreensaverLifecycleTest {
     }
 
     @Test
-    fun `dimming alone starts when preferences arrive after resume`() =
+    fun `dim-only mode works on cold start and cancels its next timer on stop`() =
         runTest {
             val service = startService(dimOnly = true)
             advanceTimeBy(delayMs + 1)
             assertFalse(service.state.value.show)
             assertTrue(service.state.value.showDim)
+
+            // Dismiss with a key, then put the TV to sleep before the next timeout.
+            service.stop()
+            service.pulse()
+            advanceTimeBy(delayMs / 2)
+            service.onStop(owner)
+            advanceTimeBy(delayMs)
+            assertFalse(service.state.value.showDim)
         }
 
     @Test
@@ -68,7 +82,9 @@ class ScreensaverLifecycleTest {
         runTest {
             val service = startService()
             service.keepScreenOn(true)
-            runCurrent()
+            advanceTimeBy(delayMs + 1)
+            assertFalse(service.state.value.show)
+            assertFalse(service.state.value.showDim)
 
             service.onStop(owner)
             service.keepScreenOn(false)
@@ -86,15 +102,20 @@ class ScreensaverLifecycleTest {
         }
 
     @Test
-    fun `stop cancels a pending timer and ignores queued callbacks`() =
+    fun `hiding the screensaver cancels artwork even while the UI is still collecting`() =
         runTest {
-            val service = startService()
-            service.pulse()
+            val state = MutableStateFlow(ScreensaverState(enabled = true, enabledTemp = false, active = true, paused = false))
+            val artwork = MutableSharedFlow<ScreensaverItem?>()
+            val service = mockk<ScreensaverService>()
+            every { service.state } returns state
+            every { service.createItemFlow(any()) } returns artwork
+
+            ScreensaverViewModel(service, mockk()).currentItem.launchIn(backgroundScope)
             runCurrent()
-            service.keepScreenOn(false)
-            service.onStop(owner)
-            advanceTimeBy(delayMs + 1)
-            assertFalse(service.state.value.show)
-            assertFalse(service.state.value.showDim)
+            assertEquals(1, artwork.subscriptionCount.value)
+
+            state.value = state.value.copy(active = false)
+            runCurrent()
+            assertEquals(0, artwork.subscriptionCount.value)
         }
 }
