@@ -786,4 +786,5 @@
         <item quantity="one">%1$d Filter</item>
         <item quantity="other">%1$d flera filter</item>
     </plurals>
+    <string name="blocklist_verb">Blockeringslista</string>
 </resources>
