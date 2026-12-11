@@ -48,6 +48,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.annotation.ExperimentalCoilApi
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.CrossfadePainter
 import coil3.compose.useExistingImageAsPlaceholder
 import coil3.request.ImageRequest
 import coil3.request.transitionFactory
@@ -119,6 +121,16 @@ fun AppScreensaver(
     )
 }
 
+// An undrawn crossfade still references its start image. Carry only its destination into the next fade.
+internal fun screensaverImageTransform(state: AsyncImagePainter.State): AsyncImagePainter.State {
+    val painter = state.painter
+    return if (state is AsyncImagePainter.State.Loading && painter is CrossfadePainter) {
+        state.copy(painter = painter.end)
+    } else {
+        state
+    }
+}
+
 @OptIn(ExperimentalCoilApi::class)
 @Composable
 fun AppScreensaverContent(
@@ -173,6 +185,7 @@ fun AppScreensaverContent(
                             .transitionFactory(CrossFadeFactory(2000.milliseconds))
                             .useExistingImageAsPlaceholder(true)
                             .build(),
+                    transform = ::screensaverImageTransform,
                     contentDescription = null,
                     modifier =
                         Modifier
