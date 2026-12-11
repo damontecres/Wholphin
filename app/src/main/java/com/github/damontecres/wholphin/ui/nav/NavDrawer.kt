@@ -401,25 +401,6 @@ fun NavDrawer(
                     }
                     val syncPlayEnabled by viewModel.syncPlayEnabled.collectAsState()
                     val syncPlayGroup by viewModel.syncPlayGroup.collectAsState()
-                    AnimatedVisibility(
-                        visible = syncPlayEnabled,
-                        enter = expandVertically(expandFrom = Alignment.Top),
-                        exit = shrinkVertically(shrinkTowards = Alignment.Top),
-                    ) {
-                        val interactionSource = remember { MutableInteractionSource() }
-                        IconNavItem(
-                            text = stringResource(R.string.syncplay),
-                            subtext = syncPlayGroup?.groupName,
-                            icon = Icons.Default.Person,
-                            selected = false,
-                            drawerOpen = isOpen,
-                            interactionSource = interactionSource,
-                            onClick = {
-                                viewModel.navigationManager.navigateTo(Destination.SyncPlay)
-                            },
-                            modifier = Modifier,
-                        )
-                    }
                     LazyColumn(
                         state = navDrawerListState,
                         contentPadding = PaddingValues(0.dp),
@@ -557,23 +538,44 @@ fun NavDrawer(
                                 )
                             }
                         }
+                        // The arrangement bottom-aligns the last item, so the syncplay entry
+                        // and settings are a single item to keep them adjacent to the bottom
                         item {
-                            val interactionSource = remember { MutableInteractionSource() }
-                            IconNavItem(
-                                text = stringResource(R.string.settings),
-                                icon = Icons.Default.Settings,
-                                selected = false,
-                                drawerOpen = isOpen,
-                                interactionSource = interactionSource,
-                                onClick = {
-                                    viewModel.navigationManager.navigateTo(
-                                        Destination.Settings(
-                                            PreferenceScreenOption.BASIC,
-                                        ),
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(spacedBy),
+                            ) {
+                                if (syncPlayEnabled) {
+                                    val interactionSource = remember { MutableInteractionSource() }
+                                    IconNavItem(
+                                        text = stringResource(R.string.syncplay),
+                                        subtext = syncPlayGroup?.groupName,
+                                        icon = Icons.Default.Person,
+                                        selected = false,
+                                        drawerOpen = isOpen,
+                                        interactionSource = interactionSource,
+                                        onClick = {
+                                            viewModel.navigationManager.navigateTo(Destination.SyncPlay)
+                                        },
+                                        modifier = Modifier,
                                     )
-                                },
-                                modifier = Modifier,
-                            )
+                                }
+                                val interactionSource = remember { MutableInteractionSource() }
+                                IconNavItem(
+                                    text = stringResource(R.string.settings),
+                                    icon = Icons.Default.Settings,
+                                    selected = false,
+                                    drawerOpen = isOpen,
+                                    interactionSource = interactionSource,
+                                    onClick = {
+                                        viewModel.navigationManager.navigateTo(
+                                            Destination.Settings(
+                                                PreferenceScreenOption.BASIC,
+                                            ),
+                                        )
+                                    },
+                                    modifier = Modifier,
+                                )
+                            }
                         }
                     }
                 }
