@@ -24,6 +24,12 @@ interface SyncPlayPlayerController {
      */
     suspend fun currentPositionMillis(): Long
 
+    /**
+     * Position in milliseconds of the last rendered frame. Unlike [currentPositionMillis],
+     * it does not jump to the target while a seek is still pending
+     */
+    suspend fun contentPositionMillis(): Long
+
     suspend fun unpause()
 
     suspend fun pause()

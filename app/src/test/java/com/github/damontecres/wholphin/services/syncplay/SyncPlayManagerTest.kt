@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.systemApi
@@ -242,6 +243,19 @@ class SyncPlayManagerTest {
         coEvery { mockSyncPlayApi.syncPlayCreateGroup(any()) } returns successResponse(groupInfoDto(System.currentTimeMillis()))
         coEvery { mockSyncPlayApi.syncPlayJoinGroup(any()) } returns successResponse(Unit)
         coEvery { mockSyncPlayApi.syncPlayLeaveGroup() } returns successResponse(Unit)
+        // Model a real network round trip: each report suspends at least once, so a
+        // duplicate dispatch of the same report (e.g. the seek fallback's detached
+        // report and the sync poll's report in the same scheduler batch) overlaps
+        // while the in-flight flag is set. The relaxed mock answers instantly and can
+        // never overlap, which the flag cannot catch
+        coEvery { mockSyncPlayApi.syncPlayReady(any()) } coAnswers {
+            yield()
+            successResponse(Unit)
+        }
+        coEvery { mockSyncPlayApi.syncPlayBuffering(any()) } coAnswers {
+            yield()
+            successResponse(Unit)
+        }
         coEvery { mockLibraryApi.getItems(ids = any(), fields = any()) } returns successQueryResult(listOf(movieDto))
 
         coEvery { mockSystemApi.getUtcTime() } coAnswers {
@@ -746,6 +760,124 @@ class SyncPlayManagerTest {
         }
 
     @Test
+    fun `SkipToSync does not re-seek while a correction seek is in flight`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The resume command anchors the group at position zero ten seconds ago, but the
+            // player is two seconds behind, so the command application seeks to catch up
+            coEvery { mockController.currentPositionMillis() } returns 8_000L
+            val t0 = System.currentTimeMillis()
+            emitCommand(
+                SendCommandType.UNPAUSE,
+                positionTicks = 0L,
+                whenMillis = t0 - 10_000,
+            )
+            // Applying the unpause sets the group state to playing, so the sync poll now
+            // extrapolates the group position from the command: about two seconds ahead of
+            // the player, so the next poll issues a SkipToSync correction seek
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockController.seek(any()) }
+
+            // The correction seek is in flight: the group keeps advancing at 1x while the
+            // player catches up, so seeking again now would only land behind again. The
+            // seek cooldown has elapsed, but the in-flight window must suppress the seek
+            Thread.sleep(2_500)
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockController.seek(any()) }
+
+            // Still inside the in-flight window
+            Thread.sleep(5_000)
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockController.seek(any()) }
+
+            // The marker outlived the in-flight window (a missed ready event), so it is
+            // cleared and correction seeking resumes
+            Thread.sleep(3_000)
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 3) { mockController.seek(any()) }
+        }
+
+    @Test
+    fun `SkipToSync compensates for the observed seek latency`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // Capture the time and target of each seek to measure the applied compensation
+            val seekTargets = mutableListOf<Pair<Long, Long>>()
+            coEvery { mockController.seek(any()) } answers {
+                seekTargets += System.currentTimeMillis() to firstArg<Long>()
+            }
+            coEvery { mockController.currentPositionMillis() } returns 8_000L
+            val t0 = System.currentTimeMillis()
+            emitCommand(
+                SendCommandType.UNPAUSE,
+                positionTicks = 0L,
+                whenMillis = t0 - 10_000,
+            )
+            // The command seek landed: the player is now at the group position
+            coVerify(exactly = 1) { mockController.seek(any()) }
+            coEvery { mockController.currentPositionMillis() } returns 10_100L
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockController.seek(any()) }
+
+            // The group keeps advancing while the player is stuck, so the next poll issues
+            // a correction seek with no latency estimate yet
+            Thread.sleep(2_000)
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockController.seek(any()) }
+
+            // The player buffers for the seek and reports ready a moment later; the manager
+            // attributes the latency to the correction seek and averages it in
+            Thread.sleep(800)
+            manager.onPlaybackStateBuffering()
+            manager.onPlaybackStateReady()
+            testScheduler.runCurrent()
+            // The correction seek landed at its target
+            coEvery { mockController.currentPositionMillis() } returns seekTargets[1].second
+            // The seek cooldown (2s real time) must elapse before the next correction
+            Thread.sleep(2_500)
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 3) { mockController.seek(any()) }
+
+            Assert.assertEquals(3, seekTargets.size)
+            // The group position at any time is the anchor (zero at t0 - 10_000) plus the
+            // elapsed time, so the seek target minus that is the applied compensation
+            seekTargets[0].let { (at, target) ->
+                Assert.assertTrue("Command seek overcompensated: $at -> $target",
+                    target - (10_000L + (at - t0)) in -150L..200L,
+                )
+            }
+            seekTargets[1].let { (at, target) ->
+                Assert.assertTrue("First correction seek overcompensated: $at -> $target",
+                    target - (10_000L + (at - t0)) in -150L..200L,
+                )
+            }
+            // The second correction seek compensates for the observed seek latency, which
+            // is half the ~800 ms between the first correction and the ready event
+            seekTargets[2].let { (at, target) ->
+                Assert.assertTrue("Second correction seek didn't compensate for seek latency: $at -> $target",
+                    target - (10_000L + (at - t0)) in 250L..1_100L,
+                )
+            }
+        }
+
+    @Test
     fun `Buffering that starts during the report grace is reported when the grace expires`() =
         runManagerTest { manager ->
             joinTestGroup(manager)
@@ -894,6 +1026,7 @@ class SyncPlayManagerTest {
             joinTestGroup(manager)
 
             manager.requestSeek(1_234L)
+            testScheduler.advanceTimeBy(1_500)
             testScheduler.runCurrent()
 
             coVerify(exactly = 1) {
@@ -1195,7 +1328,7 @@ class SyncPlayManagerTest {
         }
 
     @Test
-    fun `Repeated waiting updates with the same reason do not re-report ready`() =
+    fun `Repeated waiting seek updates suppress ready reports until the seek settles`() =
         runManagerTest { manager ->
             joinTestGroup(manager)
             manager.attachController(mockController)
@@ -1203,16 +1336,29 @@ class SyncPlayManagerTest {
             manager.onPlaybackStarted()
             testScheduler.runCurrent()
 
-            // The group is waiting on another client's seek and this client is in
-            // position, so it reports ready
+            // The group is waiting on another client's seek; the seek command travels in
+            // the same burst as the state update, so a ready report at the stale position
+            // is suppressed until the player has rendered the seek target
             setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
-            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
 
             // The server re-sends the waiting state for the same phase (e.g. after
-            // another client's report); this client already reported for this phase, so
-            // it must not report again
+            // another client's report); the seek is still in flight, so still no report
             setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
-            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The seek command arrives; the player is at the target, so the fallback
+            // settles and reports the position
+            coEvery { mockController.contentPositionMillis() } returns 1_000L
+            emitCommand(SendCommandType.SEEK, positionTicks = 1_000L.millisToTicks())
+            coVerify(exactly = 1) { mockController.seek(1_000L) }
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) {
+                mockSyncPlayApi.syncPlayReady(
+                    match { it.positionTicks == 1_000L.millisToTicks() }
+                )
+            }
         }
 
     @Test
@@ -1228,6 +1374,7 @@ class SyncPlayManagerTest {
             // The user requests a seek; the waiting state update travels in the same
             // websocket burst as the seek command and can be processed first
             manager.requestSeek(60_000L)
+            testScheduler.advanceTimeBy(1_500)
             testScheduler.runCurrent()
             coVerify(exactly = 1) {
                 mockSyncPlayApi.syncPlaySeek(SeekRequestDto(positionTicks = 60_000L.millisToTicks()))
@@ -1261,6 +1408,7 @@ class SyncPlayManagerTest {
             // The user requests a seek and the waiting state arrives, but the seek
             // command is lost in transit
             manager.requestSeek(60_000L)
+            testScheduler.advanceTimeBy(1_500)
             testScheduler.runCurrent()
             setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
             coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
@@ -1297,5 +1445,353 @@ class SyncPlayManagerTest {
             testScheduler.advanceTimeBy(1_000)
             testScheduler.runCurrent()
             coVerify(exactly = 2) { mockController.pause() }
+        }
+
+    @Test
+    fun `Self-heal pauses the player while the group is waiting`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The group is playing and this client is playing in sync
+            setState(manager, GroupStateType.PLAYING)
+            emitCommand(SendCommandType.UNPAUSE, positionTicks = 1_000L.millisToTicks())
+            Assert.assertTrue(mockControllerIsPlaying)
+
+            // The group waits for ready reports after a pause (another client paused and
+            // this client's pause command was lost); the waiting state pauses the player
+            // so it cannot run ahead of the frozen group position
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.PAUSE)
+            coVerify(exactly = 2) { mockController.pause() }
+
+            // The pause never reached the player (a missed event) and it is playing again;
+            // the self-heal pauses it on the next sync poll so the resume command doesn't
+            // find it out of position
+            mockControllerIsPlaying = true
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 3) { mockController.pause() }
+            Assert.assertFalse(mockControllerIsPlaying)
+        }
+
+    @Test
+    fun `Player is kept paused while the group waits after a seek`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The group is playing and this client is playing in sync
+            setState(manager, GroupStateType.PLAYING)
+            emitCommand(SendCommandType.UNPAUSE, positionTicks = 1_000L.millisToTicks())
+            Assert.assertTrue(mockControllerIsPlaying)
+
+            // Another client seeks; the seek command is applied and the group enters the
+            // waiting state. media3 keeps playWhenReady across the seek, so the player
+            // must be paused to keep it from running ahead of the frozen group position
+            emitCommand(SendCommandType.SEEK, positionTicks = 60_000L.millisToTicks())
+            coVerify(exactly = 1) { mockController.seek(60_000L) }
+            coEvery { mockController.currentPositionMillis() } returns 60_000L
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+            coVerify(exactly = 2) { mockController.pause() }
+
+            // The seek settles but the player auto-resumes anyway (the waiting update
+            // arrived after it did); the ready handler must pause it so it reports ready
+            // while paused, at the group position, instead of ahead of it
+            mockControllerIsPlaying = true
+            manager.onPlaybackStateReady()
+            testScheduler.runCurrent()
+
+            coVerify(exactly = 3) { mockController.pause() }
+            Assert.assertFalse(mockControllerIsPlaying)
+            coVerify(exactly = 1) {
+                mockSyncPlayApi.syncPlayReady(
+                    match {
+                        it.positionTicks == 60_000L.millisToTicks() &&
+                            !it.isPlaying
+                    }
+                )
+            }
+
+            // The group resumes: the unpause command carries the frozen group position and
+            // the player is paused right there, so it resumes without a correction seek
+            emitCommand(
+                SendCommandType.UNPAUSE,
+                positionTicks = 60_000L.millisToTicks(),
+                whenMillis = System.currentTimeMillis() + 500,
+            )
+            testScheduler.advanceTimeBy(500)
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) { mockController.unpause() }
+            coVerify(exactly = 1) { mockController.seek(any()) }
+            Assert.assertTrue(mockControllerIsPlaying)
+        }
+
+    @Test
+    fun `Rapid successive seek requests are coalesced into one`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+
+            // Scrubbing the timeline fires a burst of seeks; the coalescing window
+            // restarts on each request so nothing goes out while the scrub is active
+            manager.requestSeek(60_000L)
+            testScheduler.advanceTimeBy(500)
+            testScheduler.runCurrent()
+            manager.requestSeek(61_000L)
+            testScheduler.advanceTimeBy(500)
+            testScheduler.runCurrent()
+            manager.requestSeek(62_000L)
+            testScheduler.advanceTimeBy(1_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 0) { mockSyncPlayApi.syncPlaySeek(any()) }
+
+            // Once the scrub has been quiet the single seek goes out with the latest position
+            testScheduler.advanceTimeBy(500)
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) {
+                mockSyncPlayApi.syncPlaySeek(SeekRequestDto(positionTicks = 62_000L.millisToTicks()))
+            }
+        }
+
+    @Test
+    fun `Waiting seek state suppresses the ready report until the seek command is applied`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // A web client seeks; the waiting state update is observed before the seek
+            // command arrives (or was lost in the same burst)
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+            testScheduler.runCurrent()
+
+            // No ready report for the stale position
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The seek command arrives and is applied; the player is still seeking, so
+            // no ready report yet
+            emitCommand(SendCommandType.SEEK, positionTicks = 60_000L.millisToTicks())
+            coVerify(exactly = 1) { mockController.seek(60_000L) }
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+        }
+
+    @Test
+    fun `Seek fallback reports the stale position when the command is lost`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The group waits for a seek that never arrives on this client
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+            testScheduler.runCurrent()
+
+            // The fallback reports the current (stale) position so the server can correct
+            // the client with a targeted seek
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 2) {
+                mockSyncPlayApi.syncPlayReady(
+                    match { it.positionTicks == 1_000L.millisToTicks() }
+                )
+            }
+        }
+
+    @Test
+    fun `Waiting seek re-broadcasts do not reset the seek fallback timer`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The group waits for a seek that never arrives on this client; the fallback is
+            // armed with a 5s deadline
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+
+            // The server re-broadcasts the waiting state after another client's report; the
+            // seek is still pending and the fallback must keep its original deadline
+            testScheduler.advanceTimeBy(3_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+            testScheduler.advanceTimeBy(2_000)
+            testScheduler.runCurrent()
+
+            // 5s after the first waiting update: the fallback reports the stale position
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+        }
+
+    @Test
+    fun `Seek fallback re-arms while the seek is in flight and reports when it settles`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The group waits for a seek and the command is applied, but the player is
+            // slow; the current position jumps to the target while the seek is pending,
+            // so only the content position (the last rendered frame) is the truth
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+            emitCommand(SendCommandType.SEEK, positionTicks = 60_000L.millisToTicks())
+            coVerify(exactly = 1) { mockController.seek(60_000L) }
+            coEvery { mockController.contentPositionMillis() } returns 1_000L
+
+            // The fallback re-arms instead of reporting the seek target
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // The seek settles and the client reports ready at the new position
+            coEvery { mockController.contentPositionMillis() } returns 60_000L
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) {
+                mockSyncPlayApi.syncPlayReady(
+                    match { it.positionTicks == 60_000L.millisToTicks() }
+                )
+            }
+        }
+
+    @Test
+    fun `Seek fallback reports the content position when the seek budget is exhausted`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The group waits for a seek that never settles (5s initial wait plus three
+            // re-arms, then the fallback gives up)
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.SEEK)
+            emitCommand(SendCommandType.SEEK, positionTicks = 60_000L.millisToTicks())
+            coVerify(exactly = 1) { mockController.seek(60_000L) }
+            coEvery { mockController.contentPositionMillis() } returns 1_000L
+
+            testScheduler.advanceTimeBy(20_000)
+            testScheduler.runCurrent()
+
+            // The last rendered frame is reported, not the seek target
+            coVerify(exactly = 2) {
+                mockSyncPlayApi.syncPlayReady(
+                    match { it.positionTicks == 1_000L.millisToTicks() }
+                )
+            }
+        }
+
+    @Test
+    fun `Stuck waiting unpause is re-requested to force-start the group`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            // The group pauses, then another client requests an unpause; this client
+            // reports ready in position but the group can't leave the waiting state
+            // (another client never reports ready)
+            setState(manager, GroupStateType.PAUSED, reason = PlaybackRequestType.PAUSE)
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.UNPAUSE)
+            coVerify(exactly = 2) { mockSyncPlayApi.syncPlayReady(any()) }
+
+            // After a few polls of a stuck waiting state the unpause is re-requested,
+            // which makes the server force-start the group playback
+            testScheduler.advanceTimeBy(8_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayUnpause() }
+
+            // The re-request happens once per waiting phase
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 1) { mockSyncPlayApi.syncPlayUnpause() }
+        }
+
+    @Test
+    fun `No unpause re-request when the waiting phase ends`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+
+            setState(manager, GroupStateType.PAUSED, reason = PlaybackRequestType.PAUSE)
+            setState(manager, GroupStateType.WAITING, reason = PlaybackRequestType.UNPAUSE)
+            testScheduler.advanceTimeBy(7_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 0) { mockSyncPlayApi.syncPlayUnpause() }
+
+            // The group resumes before the force start fires
+            setState(manager, GroupStateType.PLAYING)
+            testScheduler.advanceTimeBy(10_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 0) { mockSyncPlayApi.syncPlayUnpause() }
+        }
+
+    @Test
+    fun `Scheduled command is not applied after the controller is detached`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+            setState(manager, GroupStateType.PAUSED, reason = PlaybackRequestType.PAUSE)
+
+            // A seek command scheduled for the future
+            emitCommand(
+                SendCommandType.SEEK,
+                positionTicks = 60_000L.millisToTicks(),
+                whenMillis = System.currentTimeMillis() + 5_000,
+            )
+            coVerify(exactly = 0) { mockController.seek(any()) }
+
+            manager.detachController()
+            testScheduler.advanceTimeBy(10_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 0) { mockController.seek(any()) }
+            coVerify(exactly = 0) { mockController.unpause() }
+        }
+
+    @Test
+    fun `Scheduled command is not applied after the group is left`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            manager.attachController(mockController)
+            setQueue(manager)
+            manager.onPlaybackStarted()
+            testScheduler.runCurrent()
+            setState(manager, GroupStateType.PAUSED, reason = PlaybackRequestType.PAUSE)
+
+            emitCommand(
+                SendCommandType.SEEK,
+                positionTicks = 60_000L.millisToTicks(),
+                whenMillis = System.currentTimeMillis() + 5_000,
+            )
+
+            // The group is left before the command is due
+            groupUpdateFlow.emit(
+                groupMessage(SyncPlayGroupLeftUpdate(groupId = groupId, data = "user1"))
+            )
+            testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(10_000)
+            testScheduler.runCurrent()
+            coVerify(exactly = 0) { mockController.seek(any()) }
         }
 }

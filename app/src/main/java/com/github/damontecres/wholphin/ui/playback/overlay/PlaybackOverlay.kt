@@ -95,6 +95,10 @@ fun PlaybackOverlay(
     onClickPlaylist: (BaseItem) -> Unit = {},
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     onPlayPause: (() -> Unit)? = null,
+    // Routes seeks through the view model so they are shared with the SyncPlay group; null
+    // falls back to the local player
+    onSeekTo: ((Long) -> Unit)? = null,
+    onSeekBy: ((Long) -> Unit)? = null,
 ) {
     val seekBarFocused by seekBarInteractionSource.collectIsFocusedAsState()
     // Will be used for preview/trick play images
@@ -215,6 +219,8 @@ fun PlaybackOverlay(
                                 },
                         seekBarInteractionSource = seekBarInteractionSource,
                         onPlayPause = onPlayPause,
+                        onSeekTo = onSeekTo,
+                        onSeekBy = onSeekBy,
                     )
                 }
 
@@ -225,6 +231,7 @@ fun PlaybackOverlay(
                             controllerViewState = controllerViewState,
                             chapters = chapters,
                             hasNext = nextEnabled,
+                            onSeekTo = onSeekTo,
                             onChangeState = onChangeState,
                             modifier =
                                 Modifier

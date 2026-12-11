@@ -281,6 +281,7 @@ fun PlaybackPageContent(
                 onSeekToNext = viewModel::playNextUp,
                 onPSeekToPrevious = viewModel::playPrevious,
                 onPlayPause = viewModel::togglePlayPause,
+                onSeekBy = viewModel::seekBy,
             )
         }
 
@@ -329,7 +330,16 @@ fun PlaybackPageContent(
                 if (pos < player.maxSeekToPreviousPosition && state.hasPrevious) {
                     viewModel.playPrevious()
                 } else {
-                    player.seekToPrevious()
+                    // Seek to the previous chapter through the group so all clients stay in
+                    // sync, mirroring the local player.seekToPrevious() behavior
+                    val previousChapterPosition = state.currentMediaInfo.chapters.lastOrNull {
+                        it.position.inWholeMilliseconds < pos
+                    }?.position?.inWholeMilliseconds
+                    if (previousChapterPosition != null) {
+                        viewModel.seekTo(previousChapterPosition)
+                    } else {
+                        player.seekToPrevious()
+                    }
                 }
             }
 
@@ -521,6 +531,8 @@ fun PlaybackPageContent(
                 showClock = preferences.appPreferences.interfacePreferences.showClock,
                 analyticsState = state.analyticsState,
                 onPlayPause = viewModel::togglePlayPause,
+                onSeekTo = viewModel::seekTo,
+                onSeekBy = viewModel::seekBy,
             )
 
             var subtitleStyleAppliedForHdr by remember { mutableStateOf(state.currentMediaInfo.videoStream?.hdr == true) }

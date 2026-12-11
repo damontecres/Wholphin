@@ -65,6 +65,8 @@ fun PlaybackController(
     modifier: Modifier = Modifier,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     onPlayPause: (() -> Unit)? = null,
+    onSeekTo: ((Long) -> Unit)? = null,
+    onSeekBy: ((Long) -> Unit)? = null,
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -89,6 +91,8 @@ fun PlaybackController(
             currentSegment = currentSegment,
             modifier = Modifier,
             onPlayPause = onPlayPause,
+            onSeekTo = onSeekTo,
+            onSeekBy = onSeekBy,
         )
         when (nextState) {
             OverlayViewState.CHAPTERS -> {
@@ -152,6 +156,8 @@ fun Controller(
     subtitle: String? = null,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     onPlayPause: (() -> Unit)? = null,
+    onSeekTo: ((Long) -> Unit)? = null,
+    onSeekBy: ((Long) -> Unit)? = null,
 ) {
     val seekBarFocused by seekBarInteractionSource.collectIsFocusedAsState()
     val verticalOffset by animateDpAsState(
@@ -247,6 +253,8 @@ fun Controller(
             currentSegment = currentSegment,
             onClickPlaybackDialogType = onClickPlaybackDialogType,
             onPlayPause = onPlayPause,
+            onSeekTo = onSeekTo,
+            onSeekBy = onSeekBy,
         )
     }
 }

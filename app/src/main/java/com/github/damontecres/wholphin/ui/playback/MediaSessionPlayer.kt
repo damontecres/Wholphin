@@ -9,17 +9,19 @@ import com.github.damontecres.wholphin.preferences.skipBackOnResume
 import com.github.damontecres.wholphin.ui.seekBack
 import com.google.common.util.concurrent.ListenableFuture
 import timber.log.Timber
+import kotlin.time.Duration
 
 @OptIn(UnstableApi::class)
 class MediaSessionPlayer(
     player: Player,
     private val playbackPreferences: PlaybackPreferences,
+    private val onSkipBackOnResume: ((Duration) -> Unit)? = null,
 ) : ForwardingSimpleBasePlayer(player) {
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         Timber.v("handleSetPlayWhenReady: playWhenReady=$playWhenReady")
         if (playWhenReady) {
             playbackPreferences.skipBackOnResume?.let {
-                player.seekBack(it)
+                onSkipBackOnResume?.invoke(it) ?: player.seekBack(it)
             }
         }
         return super.handleSetPlayWhenReady(playWhenReady)

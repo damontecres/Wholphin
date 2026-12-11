@@ -88,6 +88,26 @@ class SyncPlayManager
             private const val SEEK_READY_FALLBACK_MS = 5_000L
             private const val BUFFERING_REPORT_GRACE_MS = 1_500L
 
+            // The player is considered to have rendered a seek target once its content
+            // position (the last rendered frame) is within this distance of the target
+            private const val SEEK_SETTLE_TOLERANCE_MS = 1_000L
+
+            // Extra times the seek ready fallback re-arms while the seek is still in
+            // flight (slow decoders take several seconds per seek), before reporting
+            // anyway
+            private const val SEEK_FALLBACK_MAX_REARMS = 3
+
+            // Consecutive sync polls (one per second) that observe a waiting-unpause the
+            // group can't leave on its own (e.g. a web client with a stuck buffering
+            // flag) before this client re-requests the unpause, which force-starts the
+            // group playback
+            private const val UNPAUSE_FORCE_START_POLLS = 8
+
+            // Rapid successive seek requests (e.g. scrubbing the timeline) are coalesced
+            // into a single seek to the latest position: each seek starts a new waiting
+            // period on the server that the other clients have to re-seek through
+            private const val SEEK_REQUEST_COALESCE_MS = 1_500L
+
             // Ready reports wait for the player to stay in that state for this long, so a
             // ready/buffering flap (common after a seek on slow decoders) doesn't
             // ping-pong the group state
@@ -100,6 +120,14 @@ class SyncPlayManager
 
             // Minimum time between two SkipToSync seeks, so a stuck player isn't seek-spammed
             private const val SYNC_SEEK_COOLDOWN_MS = 2_000L
+
+            // How long a SkipToSync correction seek is treated as in flight. While it is, no
+            // other correction seek is issued: the group keeps advancing at 1x while the
+            // player catches up, so an immediate re-seek would always land behind again and
+            // loop forever. The window covers the full seek latency plus
+            // SEEK_READY_FALLBACK_MS; a stale marker that outlives it (a missed ready
+            // event) is cleared and seeking resumes
+            private const val SEEK_LATENCY_MAX_MS = 10_000L
 
             // The observed resume transition is only trusted as a position anchor when it
             // happened after the last command's `when` by at least this much, i.e. the
@@ -227,6 +255,12 @@ class SyncPlayManager
         @Volatile
         private var seekPending = false
 
+        // The latest position requested during the seek coalescing window. The seek request
+        // goes out once the requests have been quiet for SEEK_REQUEST_COALESCE_MS, so a
+        // scrub gesture is a single seek to the final position
+        @Volatile
+        private var coalescedSeekPosition: Long? = null
+
         @Volatile
         private var isBuffering = false
 
@@ -249,6 +283,23 @@ class SyncPlayManager
         // Local time of the last SkipToSync seek
         @Volatile
         private var lastSyncSeekAt = 0L
+
+        // Local time when the last SkipToSync correction seek was issued; non-zero while
+        // that seek is treated as in flight (see SEEK_LATENCY_MAX_MS)
+        @Volatile
+        private var syncSeekIssuedAt = 0L
+
+        // Local time when the player entered buffering while the last SkipToSync seek was
+        // in flight; together with syncSeekIssuedAt it attributes the ready event's
+        // latency to that seek
+        @Volatile
+        private var syncSeekBufferingAt = 0L
+
+        // Exponential moving average of the observed SkipToSync seek latencies (ready
+        // event time minus seek issue time). It persists across groups and detach: it is
+        // a property of this device's decoder, not of the current group
+        @Volatile
+        private var seekLatencyEstimateMs = 0L
 
         // Whether this client has reported ready since the group last entered the waiting
         // state. The server waits for a ready report from each client before leaving the
@@ -274,6 +325,30 @@ class SyncPlayManager
         @Volatile
         private var pendingScheduledCommand: SendCommand? = null
 
+        // The target of the seek in flight, set when a local seek is issued and cleared
+        // once the player has rendered it (or the seek fallback has reported). A non-null
+        // value distinguishes a slow seek (a local seek was issued; media3's current
+        // position returns the target while the seek is still pending) from a lost seek
+        // command (no local seek was issued; the player is at its old position)
+        @Volatile
+        private var pendingSeekTargetMs: Long? = null
+
+        // How many times the seek ready fallback has re-armed for the current seek
+        @Volatile
+        private var seekFallbackRearms = 0
+
+        // Whether the unpause force-start (a re-requested unpause that makes the server
+        // start the group ignoring not-ready sessions) has been sent for the current
+        // waiting phase
+        @Volatile
+        private var unpauseForceStartRequested = false
+
+        // Consecutive sync polls that have observed a waiting-unpause the group can't
+        // leave on its own since this client last reported ready for the current waiting
+        // phase
+        @Volatile
+        private var stuckUnpausePolls = 0
+
         // Local time when self-healing was last suspended: a user request is in flight, or a
         // pause command was just applied and the group state update hasn't arrived yet
         @Volatile
@@ -288,9 +363,21 @@ class SyncPlayManager
         @Volatile
         private var lastReportWasBuffering = false
 
+        // Whether a ready report is currently in flight (the API call is async; a report
+        // cancelled mid-flight must not count as sent, and the state updates must belong
+        // to a report that actually went out)
+        @Volatile
+        private var readyReportInFlight = false
+
+        // Whether a buffering report is currently in flight
+        @Volatile
+        private var bufferingReportInFlight = false
+
         private var subscribeJob: Job? = null
         private var syncPollJob: Job? = null
+        private var pendingCommandJob: Job? = null
         private var seekFallbackJob: Job? = null
+        private var seekCoalesceJob: Job? = null
         private var startPlaybackFallbackJob: Job? = null
         private var bufferingReportJob: Job? = null
         private var readyStabilityJob: Job? = null
@@ -409,6 +496,21 @@ class SyncPlayManager
                         positionAtGroupStateChange = controller?.currentPositionMillis() ?: 0L
                     }
                     if (update.data.state == GroupStateType.WAITING) {
+                        // The group position is frozen while the group waits, so the player
+                        // must be paused: media3 keeps playWhenReady across seeks and
+                        // buffering episodes, so a player that isn't paused auto-resumes
+                        // after a seek's buffering, runs ahead of the frozen position, and
+                        // the resume command finds it out of position and seeks it backwards
+                        // in a loop. The resume comes from the unpause command, which also
+                        // resumes the player. A waiting group that is about to resume (an
+                        // unpause command is scheduled for the future) is left alone, and
+                        // the initial handshake owns the player until it has reported ready
+                        if (!awaitingInitialReady &&
+                            pendingScheduledCommand?.command != SendCommandType.UNPAUSE
+                        ) {
+                            Timber.v("SyncPlay group is waiting, pausing the player")
+                            controller?.pause()
+                        }
                         // The group is waiting for ready reports. A new reason means the
                         // server started a new waiting phase (e.g. it was waiting on a seek
                         // and is now waiting on an unpause), so a ready report already sent
@@ -419,6 +521,25 @@ class SyncPlayManager
                             lastWaitingReason = update.data.reason
                             readyReportedSinceWaiting = false
                             pauseCommandPendingReport = null
+                            stuckUnpausePolls = 0
+                            unpauseForceStartRequested = false
+                        }
+                        if (update.data.reason == PlaybackRequestType.SEEK && !seekPending) {
+                            // The seek command travels in the same websocket burst as this
+                            // update, so it can arrive later, or be lost. Until a local
+                            // seek is applied, the player is at its old position; a ready
+                            // report now would freeze the group at the wrong position, and
+                            // the server's corrective seek would interrupt the in-flight
+                            // seek. The seek's fallback reports the player's state once
+                            // the seek settles, or reports the old position if the command
+                            // was lost, so the server can correct this client
+                            //
+                            // A seek that is already in flight keeps its own fallback: the
+                            // server re-broadcasts the waiting state on every report from
+                            // the other clients, and re-arming on each re-broadcast would
+                            // restart the timer and the re-arm budget, pushing the report
+                            // out indefinitely
+                            armSeekFallback()
                         }
                         // Re-report the current state so the server can correct the position
                         // if needed. This also runs when the waiting state was already
@@ -427,6 +548,8 @@ class SyncPlayManager
                         scope.launch { ensureReadyReported() }
                     } else {
                         lastWaitingReason = null
+                        stuckUnpausePolls = 0
+                        unpauseForceStartRequested = false
                     }
                 }
 
@@ -472,9 +595,14 @@ class SyncPlayManager
             lastWaitingReason = null
             pauseCommandPendingReport = null
             pendingScheduledCommand = null
+            pendingSeekTargetMs = null
+            seekFallbackRearms = 0
+            stuckUnpausePolls = 0
+            unpauseForceStartRequested = false
             selfHealSuppressedAt = 0L
             lastBufferingReportAt = 0L
             lastReportWasBuffering = false
+            pendingCommandJob?.cancel()
             readyStabilityJob?.cancel()
             _groupInfo.value = groupInfo
             _groupState.value = groupInfo.state
@@ -499,10 +627,16 @@ class SyncPlayManager
             groupStateChangeAt = 0L
             positionAtGroupStateChange = 0L
             lastSyncSeekAt = 0L
+            syncSeekIssuedAt = 0L
+            syncSeekBufferingAt = 0L
             readyReportedSinceWaiting = true
             lastWaitingReason = null
             pauseCommandPendingReport = null
             pendingScheduledCommand = null
+            pendingSeekTargetMs = null
+            seekFallbackRearms = 0
+            stuckUnpausePolls = 0
+            unpauseForceStartRequested = false
             selfHealSuppressedAt = 0L
             lastBufferingReportAt = 0L
             lastReportWasBuffering = false
@@ -512,8 +646,11 @@ class SyncPlayManager
             _queueItems.value = emptyList()
             stopSyncPolling()
             timeSync.stopPolling()
+            pendingCommandJob?.cancel()
             startPlaybackFallbackJob?.cancel()
             seekFallbackJob?.cancel()
+            seekCoalesceJob?.cancel()
+            coalescedSeekPosition = null
             bufferingReportJob?.cancel()
             readyStabilityJob?.cancel()
         }
@@ -586,8 +723,17 @@ class SyncPlayManager
             readyReportedSinceWaiting = true
             lastWaitingReason = null
             pauseCommandPendingReport = null
+            pendingSeekTargetMs = null
+            syncSeekIssuedAt = 0L
+            syncSeekBufferingAt = 0L
+            seekFallbackRearms = 0
+            stuckUnpausePolls = 0
+            unpauseForceStartRequested = false
+            pendingCommandJob?.cancel()
             startPlaybackFallbackJob?.cancel()
             seekFallbackJob?.cancel()
+            seekCoalesceJob?.cancel()
+            coalescedSeekPosition = null
             bufferingReportJob?.cancel()
             readyStabilityJob?.cancel()
             if (inGroup) {
@@ -611,7 +757,7 @@ class SyncPlayManager
             scope.launch {
                 // Pause locally and notify the server that we're ready
                 controller.pause()
-                sendReady(controller)
+                dispatchReady(controller)
             }
         }
 
@@ -632,6 +778,12 @@ class SyncPlayManager
             isBuffering = true
             readyStabilityJob?.cancel()
             val now = System.currentTimeMillis()
+            if (syncSeekIssuedAt != 0L) {
+                // This buffering episode belongs to a SkipToSync correction seek that is
+                // still in flight; the ready event attributes its latency to that seek
+                // (a group seek command cannot reach here, it returns above)
+                syncSeekBufferingAt = now
+            }
             if (now - lastBufferingReportAt < READY_STABILITY_MS && lastReportWasBuffering) {
                 // The player flapped back to buffering shortly after a buffering report, with
                 // no ready report in between; the group already knows this client is buffering
@@ -647,11 +799,13 @@ class SyncPlayManager
                     scope.launch {
                         delay(bufferingReportEnabledAt - now)
                         if (isBuffering && !seekPending) {
-                            sendBuffering(controller)
+                            // Detached: this job is cancelled on the next state change, and
+                            // the report must not die with it
+                            dispatchBuffering(controller)
                         }
                     }
             } else {
-                scope.launch { sendBuffering(controller) }
+                dispatchBuffering(controller)
             }
         }
 
@@ -663,16 +817,47 @@ class SyncPlayManager
             if (!inGroup || !followingGroupPlayback) return
             scope.launch {
                 bufferingReportJob?.cancel()
+                // The group is waiting, so the player must be paused. media3 keeps
+                // playWhenReady across seeks and buffering episodes, so a player that
+                // settled while the group was waiting would otherwise auto-resume, run
+                // ahead of the frozen group position, and make the resume command seek it
+                // backwards in a loop. The waiting-state update pauses the player too, but
+                // it can arrive after the player has already resumed; pausing here also
+                // makes the ready report below carry isPlaying=false, which is what the
+                // server expects from a waiting client
+                if (_groupState.value == GroupStateType.WAITING &&
+                    pendingScheduledCommand?.command != SendCommandType.UNPAUSE &&
+                    controller.isPlaying()
+                ) {
+                    Timber.i("SyncPlay player became ready while the group is waiting, pausing")
+                    controller.pause()
+                }
+                // Attribute this ready event to the SkipToSync seek that preceded it, if
+                // there is one: the time from seek issue to ready is this device's seek
+                // latency, which SkipToSync compensates for on its next correction. A
+                // fast seek (no buffering episode) just clears the marker
+                val issuedAt = syncSeekIssuedAt
+                val bufferingAt = syncSeekBufferingAt
+                syncSeekIssuedAt = 0L
+                syncSeekBufferingAt = 0L
+                if (issuedAt != 0L && bufferingAt != 0L) {
+                    val seekLatencyMs =
+                        (System.currentTimeMillis() - issuedAt).coerceIn(0L, SEEK_LATENCY_MAX_MS)
+                    seekLatencyEstimateMs =
+                        ((seekLatencyEstimateMs + seekLatencyMs) / 2).coerceIn(0L, SEEK_LATENCY_MAX_MS)
+                }
                 val wasBuffering = isBuffering
                 isBuffering = false
                 when {
                     seekPending -> {
                         // The seek has settled; report the player's actual state. The group's
-                        // state decides whether we should be playing, so don't pause here
+                        // state decides whether we should be playing: a waiting group paused
+                        // the player above, otherwise it keeps playing
                         seekPending = false
                         seekFallbackJob?.cancel()
+                        pendingSeekTargetMs = null
                         readySent = true
-                        sendReady(controller)
+                        dispatchReady(controller)
                     }
 
                     // The buffering report was already sent and the player recovered. Wait for
@@ -685,7 +870,9 @@ class SyncPlayManager
                             scope.launch {
                                 delay(READY_STABILITY_MS)
                                 if (!isBuffering) {
-                                    sendReady(controller)
+                                    // Detached: this job is cancelled on the next state
+                                    // change, and the report must not die with it
+                                    dispatchReady(controller)
                                 }
                             }
                     }
@@ -729,18 +916,30 @@ class SyncPlayManager
         }
 
         /**
-         * Requests the group to seek to the given position. The seek is marked as pending
-         * before the request goes out: the waiting state update and the seek command travel
-         * in the same websocket burst and the update can be processed first, which would
-         * otherwise send a ready report for the stale position. If the command never arrives
-         * the fallback reports the current position so the server can correct the client
-         * with a targeted seek
+         * Requests the group to seek to the given position. Rapid successive requests (e.g.
+         * scrubbing the timeline) are coalesced: the latest position wins and the seek goes
+         * out once the requests have been quiet, so a scrub gesture is a single seek that
+         * starts a single waiting period for the group.
+         *
+         * The seek is marked as pending when the request goes out: the waiting state update
+         * and the seek command travel in the same websocket burst and the update can be
+         * processed first, which would otherwise send a ready report for the stale position.
+         * If the command never arrives the fallback reports the current position so the
+         * server can correct the client with a targeted seek
          */
         fun requestSeek(positionMs: Long) {
-            armSeekFallback()
-            launchRequest {
-                api.syncPlayApi.syncPlaySeek(SeekRequestDto(positionTicks = positionMs.millisToTicks()))
-            }
+            coalescedSeekPosition = positionMs
+            seekCoalesceJob?.cancel()
+            seekCoalesceJob =
+                scope.launch {
+                    delay(SEEK_REQUEST_COALESCE_MS)
+                    val position = coalescedSeekPosition ?: return@launch
+                    coalescedSeekPosition = null
+                    armSeekFallback()
+                    launchRequest {
+                        api.syncPlayApi.syncPlaySeek(SeekRequestDto(positionTicks = position.millisToTicks()))
+                    }
+                }
         }
 
         /**
@@ -856,30 +1055,37 @@ class SyncPlayManager
             controller: SyncPlayPlayerController,
             command: SendCommand,
         ) {
-            scope.launch {
-                val whenLocal = timeSync.remoteToLocal(command.`when`.toEpochMillis())
-                val delayMs = whenLocal - System.currentTimeMillis()
-                if (delayMs > 0) {
-                    Timber.v("Scheduled SyncPlay %s in %d ms", command.command, delayMs)
-                    pendingScheduledCommand = command
-                    delay(delayMs)
-                    if (pendingScheduledCommand === command) {
-                        pendingScheduledCommand = null
+            pendingCommandJob?.cancel()
+            pendingCommandJob =
+                scope.launch {
+                    val whenLocal = timeSync.remoteToLocal(command.`when`.toEpochMillis())
+                    val delayMs = whenLocal - System.currentTimeMillis()
+                    if (delayMs > 0) {
+                        Timber.v("Scheduled SyncPlay %s in %d ms", command.command, delayMs)
+                        pendingScheduledCommand = command
+                        try {
+                            delay(delayMs)
+                        } finally {
+                            if (pendingScheduledCommand === command) {
+                                pendingScheduledCommand = null
+                            }
+                        }
+                    }
+                    // The player may have been detached (or the group left) while the
+                    // command was scheduled
+                    if (controller !== this@SyncPlayManager.controller || !inGroup) return@launch
+                    when (command.command) {
+                        SendCommandType.UNPAUSE -> applyUnpause(controller, command, delayMs <= 0)
+
+                        SendCommandType.PAUSE -> applyPause(controller, command)
+
+                        SendCommandType.STOP -> {
+                            controller.stop()
+                        }
+
+                        SendCommandType.SEEK -> applySeek(controller, command)
                     }
                 }
-                if (controller !== this@SyncPlayManager.controller) return@launch
-                when (command.command) {
-                    SendCommandType.UNPAUSE -> applyUnpause(controller, command, delayMs <= 0)
-
-                    SendCommandType.PAUSE -> applyPause(controller, command)
-
-                    SendCommandType.STOP -> {
-                        controller.stop()
-                    }
-
-                    SendCommandType.SEEK -> applySeek(controller, command)
-                }
-            }
         }
 
         private suspend fun applyUnpause(
@@ -908,6 +1114,10 @@ class SyncPlayManager
                     controller.currentPositionMillis(),
                     targetMs,
                 )
+                // Not a SkipToSync correction seek; drop a stale marker from a previous
+                // correction so it doesn't suppress the next one
+                syncSeekIssuedAt = 0L
+                syncSeekBufferingAt = 0L
                 controller.seek(targetMs)
             }
             controller.unpause()
@@ -969,24 +1179,86 @@ class SyncPlayManager
          */
         private fun armSeekFallback() {
             seekPending = true
+            seekFallbackRearms = 0
             seekFallbackJob?.cancel()
-            seekFallbackJob =
-                scope.launch {
-                    delay(SEEK_READY_FALLBACK_MS)
-                    if (seekPending) {
-                        seekPending = false
-                        val controller = controller
-                        if (controller == null) return@launch
-                        Timber.w("Timed out waiting for player ready after seek")
-                        readySent = true
-                        isBuffering = false
-                        sendReady(controller)
-                    }
+            seekFallbackJob = scope.launch { seekFallbackTick() }
+        }
+
+        /**
+         * The seek fallback: once the player should have rendered the seek target, report
+         * the player's state so the group doesn't stay waiting on this client.
+         *
+         * The report must reflect what the player is actually showing, because the server
+         * trusts it: media3's current position returns the seek target while a seek is
+         * still pending, so reporting it would make the timestamps match while the frames
+         * are still stale. The content position (the last rendered frame) is the truth:
+         * if it is at the target the seek settled and the report is accepted; if it
+         * isn't, the seek is still in flight (re-arm, bounded) or was never applied
+         * (the command was lost; report the old position so the server sends a targeted
+         * corrective seek)
+         */
+        private suspend fun seekFallbackTick() {
+            delay(SEEK_READY_FALLBACK_MS)
+            if (!seekPending) return
+            val controller = controller
+            if (controller == null) {
+                seekPending = false
+                return
+            }
+            val targetMs = pendingSeekTargetMs
+            if (targetMs != null) {
+                // A local seek was issued; the content position (the last rendered frame)
+                // tells whether it has settled
+                val contentMs = controller.contentPositionMillis()
+                if (abs(contentMs - targetMs) <= SEEK_SETTLE_TOLERANCE_MS) {
+                    // The seek settled; the content position is at the target
+                    seekPending = false
+                    pendingSeekTargetMs = null
+                    readySent = true
+                    isBuffering = false
+                    Timber.w("Player ready after seek, reporting at %d ms", contentMs)
+                    // Detached: this job is re-armed and cancelled by the next seek
+                    dispatchReady(controller, contentMs)
+                    return
                 }
+                if (seekFallbackRearms < SEEK_FALLBACK_MAX_REARMS) {
+                    // The player hasn't rendered the target yet (slow decoders take
+                    // several seconds per seek); wait a bit longer
+                    seekFallbackRearms++
+                    Timber.w("Player still seeking after %d ms, re-arming the ready fallback", SEEK_READY_FALLBACK_MS)
+                    seekFallbackJob = scope.launch { seekFallbackTick() }
+                    return
+                }
+                // The seek budget is exhausted; report the last rendered frame, the server
+                // corrects the position if it is off
+                seekPending = false
+                pendingSeekTargetMs = null
+                readySent = true
+                isBuffering = false
+                Timber.w("Timed out waiting for player ready after seek, reporting at %d ms", contentMs)
+                // Detached: this job is re-armed and cancelled by the next seek
+                dispatchReady(controller, contentMs)
+                return
+            }
+            // No local seek was issued: the seek command was lost in transit and the
+            // player is at its old position. Report it so the server sends a targeted
+            // corrective seek instead of waiting for the timeout
+            seekPending = false
+            pendingSeekTargetMs = null
+            readySent = true
+            isBuffering = false
+            Timber.w("No seek in flight, reporting current position %d ms", controller.currentPositionMillis())
+            // Detached: this job is re-armed and cancelled by the next seek
+            dispatchReady(controller)
         }
 
         private suspend fun seekToPosition(controller: SyncPlayPlayerController, positionMs: Long) {
             armSeekFallback()
+            pendingSeekTargetMs = positionMs
+            // A group seek command is not a SkipToSync correction seek; drop a stale
+            // marker from a previous correction so it doesn't suppress the next one
+            syncSeekIssuedAt = 0L
+            syncSeekBufferingAt = 0L
             controller.seek(positionMs)
         }
 
@@ -1007,7 +1279,7 @@ class SyncPlayManager
                 "SyncPlay group waiting for ready, reporting at %d ms",
                 controller.currentPositionMillis(),
             )
-            sendReady(controller)
+            dispatchReady(controller)
         }
 
         /**
@@ -1036,11 +1308,12 @@ class SyncPlayManager
             // lost in transit, or a previous report failed)
             ensureReadyReported()
             // Self-heal: the group expects this client to be playing but it isn't (e.g. the
-            // unpause command was lost in transit), so resume playback
+            // unpause command was lost in transit), so resume playback. A waiting group is
+            // never treated as expecting playback: the group position is frozen while the
+            // group waits, so a playing client runs ahead of it, and the resume comes from
+            // the unpause command (or the force-start re-request below)
             val groupState = _groupState.value
-            val groupExpectsPlaying = groupState == GroupStateType.PLAYING ||
-                (groupState == GroupStateType.WAITING &&
-                    lastCommand?.command == SendCommandType.UNPAUSE)
+            val groupExpectsPlaying = groupState == GroupStateType.PLAYING
             val now = System.currentTimeMillis()
             if (groupExpectsPlaying &&
                 pendingScheduledCommand == null &&
@@ -1051,14 +1324,17 @@ class SyncPlayManager
                 controller.unpause()
                 bufferingReportEnabledAt = now + BUFFERING_REPORT_GRACE_MS
             }
-            // Self-heal: the group is paused (fully, or waiting after a pause) but this
-            // client is still playing (e.g. the pause command was lost in transit while
-            // the paused state update survived), so pause the player. The position drift
-            // is corrected when the group resumes, since the unpause command seeks the
-            // client back to the group position
+            // Self-heal: the group is paused or waiting, but this client is still playing
+            // (e.g. the pause command was lost in transit while the paused state update
+            // survived, or the player auto-resumed after a seek while the group was
+            // waiting), so pause the player. The position drift is corrected when the
+            // group resumes, since the unpause command seeks the client back to the group
+            // position. A waiting group that is about to resume (an unpause command is
+            // scheduled for the future) expects the player to resume on schedule, so it is
+            // left alone
             val groupExpectsPaused = groupState == GroupStateType.PAUSED ||
                 (groupState == GroupStateType.WAITING &&
-                    lastCommand?.command == SendCommandType.PAUSE)
+                    pendingScheduledCommand?.command != SendCommandType.UNPAUSE)
             if (groupExpectsPaused &&
                 pendingScheduledCommand == null &&
                 !seekPending &&
@@ -1068,6 +1344,28 @@ class SyncPlayManager
             ) {
                 Timber.i("SyncPlay group is paused but the player is playing, pausing")
                 controller.pause()
+            }
+            // The group is waiting for an unpause and this client has already reported
+            // ready in position, but the wait can't end: another client never reports
+            // ready (a web client never reports ready for a paused video, so a stale
+            // buffering flag sticks). The server force-starts the group on a duplicate
+            // unpause request, ignoring sessions that are not ready, so re-request it
+            // once the wait has been stuck for a few polls
+            if (groupState == GroupStateType.WAITING &&
+                lastWaitingReason == PlaybackRequestType.UNPAUSE &&
+                readySent &&
+                !awaitingInitialReady &&
+                !isBuffering &&
+                readyReportedSinceWaiting &&
+                pauseCommandPendingReport == null &&
+                !unpauseForceStartRequested
+            ) {
+                stuckUnpausePolls++
+                if (stuckUnpausePolls >= UNPAUSE_FORCE_START_POLLS) {
+                    unpauseForceStartRequested = true
+                    Timber.i("SyncPlay group is stuck waiting for an unpause, re-requesting it")
+                    launchRequest { api.syncPlayApi.syncPlayUnpause() }
+                }
             }
             if (groupState != GroupStateType.PLAYING) return
             val command = lastCommand ?: return
@@ -1100,10 +1398,37 @@ class SyncPlayManager
             val serverPositionMs = (anchorPositionMs + (now - anchorTime)).coerceAtLeast(0L)
             val diffMs = serverPositionMs - controller.currentPositionMillis()
             if (abs(diffMs) >= MIN_DELAY_SKIP_TO_SYNC_MS && now - lastSyncSeekAt >= SYNC_SEEK_COOLDOWN_MS) {
-                Timber.i("SyncPlay SkipToSync: diff %d ms", diffMs)
-                lastSyncSeekAt = now
-                controller.seek(serverPositionMs)
-                bufferingReportEnabledAt = now + BUFFERING_REPORT_GRACE_MS
+                val seekInFlight =
+                    syncSeekIssuedAt != 0L && now - syncSeekIssuedAt < SEEK_LATENCY_MAX_MS
+                if (seekInFlight) {
+                    // The previous correction seek is still catching up; the group advances
+                    // at 1x during the seek, so seeking again now would only land behind
+                    // again
+                    Timber.v(
+                        "SyncPlay SkipToSync suppressed, previous seek in flight since %d ms ago",
+                        now - syncSeekIssuedAt,
+                    )
+                } else {
+                    // A stale marker outlived the in-flight window (a missed ready event);
+                    // clear it and proceed
+                    if (syncSeekIssuedAt != 0L) {
+                        syncSeekIssuedAt = 0L
+                        syncSeekBufferingAt = 0L
+                    }
+                    // Compensate for this device's observed seek latency: the group will
+                    // have advanced by about that much again by the time the seek lands
+                    val targetMs = serverPositionMs + seekLatencyEstimateMs
+                    Timber.i(
+                        "SyncPlay SkipToSync: diff %d ms, seeking to %d ms (latency est. %d ms)",
+                        diffMs,
+                        targetMs,
+                        seekLatencyEstimateMs,
+                    )
+                    lastSyncSeekAt = now
+                    syncSeekIssuedAt = now
+                    controller.seek(targetMs)
+                    bufferingReportEnabledAt = now + BUFFERING_REPORT_GRACE_MS
+                }
             }
         }
 
@@ -1243,13 +1568,24 @@ class SyncPlayManager
             readySent = false
             isBuffering = false
             seekPending = false
+            pendingSeekTargetMs = null
+            seekFallbackRearms = 0
             readyReportedSinceWaiting = false
             lastWaitingReason = null
             pauseCommandPendingReport = null
+            stuckUnpausePolls = 0
+            unpauseForceStartRequested = false
             lastBufferingReportAt = 0L
             lastReportWasBuffering = false
+            syncSeekIssuedAt = 0L
+            syncSeekBufferingAt = 0L
+            pendingCommandJob?.cancel()
+            seekFallbackJob?.cancel()
             readyStabilityJob?.cancel()
             startPlaybackFallbackJob?.cancel()
+            // A position scrubbed on the previous item is invalid once the item changed
+            seekCoalesceJob?.cancel()
+            coalescedSeekPosition = null
             startPlaybackFallbackJob =
                 scope.launch {
                     // If playback never starts (e.g. the player errored), report ready anyway so the
@@ -1260,7 +1596,8 @@ class SyncPlayManager
                         awaitingInitialReady = false
                         readySent = true
                         controller.pause()
-                        sendReady(controller)
+                        // Detached: this job is cancelled when playback does start
+                        dispatchReady(controller)
                     }
                 }
             controller.playPlaylistItemAt(index, positionMs)
@@ -1279,27 +1616,76 @@ class SyncPlayManager
 
         // region Ready / buffering
 
-        private suspend fun sendReady(controller: SyncPlayPlayerController) {
+        /**
+         * Dispatches a ready report in a detached job. The in-flight flag is reserved
+         * synchronously at dispatch time: the report can be dispatched in the same scheduler
+         * batch as the sync poll's report (e.g. when the seek fallback settles), and the flag
+         * must be held before either job runs, or both would pass the guard and the group
+         * would receive two reports (the poll's at the stale player position)
+         */
+        private fun dispatchReady(
+            controller: SyncPlayPlayerController,
+            positionMs: Long? = null,
+        ) {
+            if (readyReportInFlight) return
+            readyReportInFlight = true
+            scope.launch {
+                try {
+                    sendReadyReport(controller, positionMs)
+                } finally {
+                    readyReportInFlight = false
+                }
+            }
+        }
+
+        private suspend fun sendReadyReport(
+            controller: SyncPlayPlayerController,
+            positionMs: Long? = null,
+        ) {
             val playlistItemId = currentPlaylistItemId() ?: return
-            runCatching {
+            try {
                 api.syncPlayApi.syncPlayReady(
                     ReadyRequestDto(
                         `when` = timeSync.localToRemote(System.currentTimeMillis()).toDateTime(),
-                        positionTicks = controller.currentPositionMillis().millisToTicks(),
+                        // The position to report; defaults to the player's current position,
+                        // but must be explicit when it is known to differ from what the
+                        // player reports (e.g. a pending seek reports its target)
+                        positionTicks = (positionMs ?: controller.currentPositionMillis()).millisToTicks(),
                         isPlaying = controller.isPlaying(),
                         playlistItemId = playlistItemId,
                     )
                 )
-            }.onSuccess {
                 readyReportedSinceWaiting = true
                 pauseCommandPendingReport = null
                 lastReportWasBuffering = false
-            }.onFailure { Timber.w(it, "Failed to send SyncPlay ready") }
+            } catch (ex: CancellationException) {
+                // Cancellation (a detach) is not a failure; leave the state alone so the
+                // report is owed again
+                throw ex
+            } catch (ex: Exception) {
+                Timber.w(ex, "Failed to send SyncPlay ready")
+            }
         }
 
-        private suspend fun sendBuffering(controller: SyncPlayPlayerController) {
+        /**
+         * Dispatches a buffering report in a detached job; see [dispatchReady] for why the
+         * in-flight flag is reserved at dispatch time
+         */
+        private fun dispatchBuffering(controller: SyncPlayPlayerController) {
+            if (bufferingReportInFlight) return
+            bufferingReportInFlight = true
+            scope.launch {
+                try {
+                    sendBufferingReport(controller)
+                } finally {
+                    bufferingReportInFlight = false
+                }
+            }
+        }
+
+        private suspend fun sendBufferingReport(controller: SyncPlayPlayerController) {
             val playlistItemId = currentPlaylistItemId() ?: return
-            runCatching {
+            try {
                 api.syncPlayApi.syncPlayBuffering(
                     BufferRequestDto(
                         `when` = timeSync.localToRemote(System.currentTimeMillis()).toDateTime(),
@@ -1308,11 +1694,14 @@ class SyncPlayManager
                         playlistItemId = playlistItemId,
                     )
                 )
-            }.onSuccess {
                 lastBufferingReportAt = System.currentTimeMillis()
                 lastReportWasBuffering = true
-            }.onFailure {
-                Timber.w(it, "Failed to send SyncPlay buffering")
+            } catch (ex: CancellationException) {
+                // Cancellation (a detach) is not a failure; leave the state alone so the
+                // report is owed again
+                throw ex
+            } catch (ex: Exception) {
+                Timber.w(ex, "Failed to send SyncPlay buffering")
                 // The report didn't reach the server, so it must be retried on the next state
                 // change
                 lastBufferingReportAt = 0L

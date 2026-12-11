@@ -69,7 +69,6 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.onMain
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.applyToMpv
 import com.github.damontecres.wholphin.ui.seekBack
-import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
@@ -301,7 +300,10 @@ class PlaybackViewModel
                 MediaSessionPlayer(
                     player,
                     preferences.appPreferences.playbackPreferences,
-                )
+                ) { skipBack ->
+                    // Route through the group so all clients skip back together
+                    seekBy(-skipBack.inWholeMilliseconds)
+                }
             mediaSession = playerFactory.createMediaSession(sessionPlayer)
         }
 
@@ -1277,7 +1279,9 @@ class PlaybackViewModel
                                             when (behavior) {
                                                 SkipSegmentBehavior.AUTO_SKIP -> {
                                                     if (autoSkippedSegments.add(currentSegment.id)) {
-                                                        onMain { player.seekTo(currentSegment.endTicks.ticks.inWholeMilliseconds + 1) }
+                                                        onMain {
+                                                            seekTo(currentSegment.endTicks.ticks.inWholeMilliseconds + 1)
+                                                        }
                                                     }
                                                     MediaSegmentState(currentSegment, true)
                                                 }
@@ -1316,7 +1320,7 @@ class PlaybackViewModel
                         _state.update { it.copy(currentSegment = it.currentSegment?.copy(interacted = true)) }
                     } else {
                         _state.update { it.copy(currentSegment = null) }
-                        onMain { player.seekTo(segment.endTicks.ticks.inWholeMilliseconds + 1) }
+                        onMain { seekTo(segment.endTicks.ticks.inWholeMilliseconds + 1) }
                     }
                 }
             }
@@ -1579,20 +1583,16 @@ class PlaybackViewModel
 
                     PlaystateCommand.SEEK -> {
                         request.seekPositionTicks?.ticks?.let {
-                            player.seekTo(it.inWholeMilliseconds)
+                            seekTo(it.inWholeMilliseconds)
                         }
                     }
 
                     PlaystateCommand.REWIND -> {
-                        player.seekBack(
-                            preferences.appPreferences.playbackPreferences.skipBackMs.milliseconds,
-                        )
+                        seekBy(-preferences.appPreferences.playbackPreferences.skipBackMs)
                     }
 
                     PlaystateCommand.FAST_FORWARD -> {
-                        player.seekForward(
-                            preferences.appPreferences.playbackPreferences.skipForwardMs.milliseconds,
-                        )
+                        seekBy(preferences.appPreferences.playbackPreferences.skipForwardMs)
                     }
 
                     PlaystateCommand.PLAY_PAUSE -> {
@@ -1789,6 +1789,18 @@ class PlaybackViewModel
             }
         }
 
+        /**
+         * Seeks by the given offset from the current position. When in a SyncPlay group, the group
+         * is asked to seek so all clients stay in sync. The target is clamped to zero; the player
+         * clamps the upper bound to the seekable range itself (the duration is unknown, -1, for
+         * live streams)
+         */
+        fun seekBy(deltaMs: Long) {
+            if (!::player.isInitialized) return
+            val target = (player.currentPosition + deltaMs).coerceAtLeast(0L)
+            seekTo(target)
+        }
+
         override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
             val player = this@PlaybackViewModel.player
             if (availableCommands.contains(Player.COMMAND_PREPARE) && player is MpvPlayer) {
@@ -1872,6 +1884,9 @@ class PlaybackViewModel
 
         override suspend fun currentPositionMillis(): Long =
             onMain { if (::player.isInitialized) player.currentPosition else 0L }
+
+        override suspend fun contentPositionMillis(): Long =
+            onMain { if (::player.isInitialized) player.contentPosition else 0L }
 
         override suspend fun unpause() {
             onMain { if (::player.isInitialized) player.play() }

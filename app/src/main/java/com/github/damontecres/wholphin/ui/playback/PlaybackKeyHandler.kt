@@ -36,6 +36,9 @@ class PlaybackKeyHandler(
     private val onSeekToNext: () -> Unit,
     private val onPSeekToPrevious: () -> Unit,
     private val onPlayPause: (() -> Unit)? = null,
+    // Routes relative seeks (skip buttons, media keys, hold-to-skip) through the view model
+    // so they are shared with the SyncPlay group; null falls back to the local player
+    private val onSeekBy: ((Long) -> Unit)? = null,
 ) {
     private var leftHandledByRepeat = false
     private var rightHandledByRepeat = false
@@ -66,7 +69,7 @@ class PlaybackKeyHandler(
                     onPlayPause?.invoke() ?: Util.handlePlayPauseButtonAction(player)
                     if (!wasPlaying) {
                         skipBackOnResume?.let {
-                            player.seekBack(it)
+                            onSeekBy?.invoke(-it.inWholeMilliseconds) ?: player.seekBack(it)
                         }
                     }
                 } else {
@@ -82,12 +85,12 @@ class PlaybackKeyHandler(
                 }
 
                 Key.MediaFastForward, Key.MediaSkipForward -> {
-                    player.seekForward(seekForward)
+                    onSeekBy?.invoke(seekForward.inWholeMilliseconds) ?: player.seekForward(seekForward)
                     updateSkipIndicator(seekForward.inWholeMilliseconds)
                 }
 
                 Key.MediaRewind, Key.MediaSkipBackward -> {
-                    player.seekBack(seekBack)
+                    onSeekBy?.invoke(-seekBack.inWholeMilliseconds) ?: player.seekBack(seekBack)
                     updateSkipIndicator(-seekBack.inWholeMilliseconds)
                 }
 
@@ -191,9 +194,9 @@ class PlaybackKeyHandler(
             onDpadSeek.invoke(durationMs)
         } else {
             if (duration < Duration.ZERO) {
-                player.seekBack(-duration)
+                onSeekBy?.invoke(durationMs) ?: player.seekBack(-duration)
             } else {
-                player.seekForward(duration)
+                onSeekBy?.invoke(durationMs) ?: player.seekForward(duration)
             }
             updateSkipIndicator(durationMs)
         }
