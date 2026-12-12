@@ -10,6 +10,7 @@ import com.github.damontecres.wholphin.ui.AspectRatio
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.components.ViewOptionImageType
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
+import com.github.damontecres.wholphin.ui.main.settings.Options
 import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -264,6 +265,15 @@ data class HomeRowViewOptions(
     val episodeAspectRatio: AspectRatio = AspectRatio.TALL,
     val episodeImageType: ViewOptionImageType = ViewOptionImageType.PRIMARY,
 ) {
+    /**
+     * Returns a valid [HomeRowViewOptions] based on minimum and maximum values
+     */
+    fun ensureValid(): HomeRowViewOptions =
+        copy(
+            heightDp = heightDp.coerceIn(Options.ViewOptionsCardHeight.min.toInt(), Options.ViewOptionsCardHeight.max.toInt()),
+            spacing = spacing.coerceIn(Options.ViewOptionsSpacing.min.toInt(), Options.ViewOptionsSpacing.max.toInt()),
+        )
+
     companion object {
         val genreDefault =
             HomeRowViewOptions(

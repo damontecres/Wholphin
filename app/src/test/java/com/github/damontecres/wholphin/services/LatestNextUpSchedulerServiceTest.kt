@@ -32,7 +32,8 @@ class LatestNextUpSchedulerServiceTest {
     private val mockActivity = mockk<AppCompatActivity>(relaxed = true)
     private val mockServerRepository = mockk<ServerRepository>(relaxed = true)
     private val mockWorkManager = mockk<WorkManager>(relaxed = true)
-    private val lifecycleRegistry = LifecycleRegistry(mockk<LifecycleOwner>(relaxed = true))
+    private val lifecycleOwner = mockk<LifecycleOwner>(relaxed = true)
+    private val lifecycleRegistry = LifecycleRegistry(lifecycleOwner)
 
     @Before
     fun setUp() {
