@@ -18,6 +18,11 @@ import com.github.damontecres.wholphin.ui.toServerString
 import com.github.damontecres.wholphin.util.GetEpisodesRequestHandler
 import com.github.damontecres.wholphin.util.GetItemsRequestHandler
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.api.client.extensions.playlistApi
@@ -345,8 +350,6 @@ class PlaylistCreator
             query: String,
             mediaType: MediaType?,
         ): List<PlaylistInfo> {
-            val userId =
-                serverRepository.currentUser?.id ?: throw IllegalStateException("No user found")
             val request =
                 GetItemsRequest(
                     searchTerm = query.takeIf { it.isNotBlank() },
@@ -358,34 +361,46 @@ class PlaylistCreator
                     sortOrder = listOf(SortOrder.DESCENDING),
                 )
             val playlists = GetItemsRequestHandler.execute(api, request).content.items
-            return playlists
-                .mapNotNull { playlist ->
-                    try {
-                        val response = api.playlistApi.getPlaylistUser(playlist.id, userId).content
-                        if (response.canEdit) {
-                            PlaylistInfo(
-                                id = playlist.id,
-                                name = playlist.name ?: context.getString(R.string.unknown),
-                                count = playlist.childCount ?: 0,
-                                mediaType = playlist.mediaType,
-                            )
-                        } else {
-                            null
+            val semaphore = Semaphore(4)
+            return coroutineScope {
+                val jobs =
+                    playlists
+                        .map { playlist ->
+                            async {
+                                semaphore.withPermit {
+                                    convertPlaylistInfo(playlist)
+                                }
+                            }
                         }
-                    } catch (ex: InvalidStatusException) {
-                        if (ex.status == 404) {
-                            null
-                        } else {
-                            throw ex
-                        }
-                    }
-                }
-//                .sortedWith(
-//                    compareBy<PlaylistInfo> {
-//                        SearchRelevance.score(it.name, BaseItemKind.PLAYLIST, query)
-//                    }.thenBy { it.name },
-//                )
+                jobs.awaitAll().filterNotNull()
+            }
         }
+
+        private suspend fun convertPlaylistInfo(playlist: BaseItemDto): PlaylistInfo? =
+            try {
+                val userId =
+                    serverRepository.currentUser?.id ?: throw IllegalStateException("No user found")
+                val response =
+                    api.playlistApi.getPlaylistUser(playlist.id, userId).content
+                if (response.canEdit) {
+                    PlaylistInfo(
+                        id = playlist.id,
+                        name =
+                            playlist.name
+                                ?: context.getString(R.string.unknown),
+                        count = playlist.childCount ?: 0,
+                        mediaType = playlist.mediaType,
+                    )
+                } else {
+                    null
+                }
+            } catch (ex: InvalidStatusException) {
+                if (ex.status == 404) {
+                    null
+                } else {
+                    throw ex
+                }
+            }
 
         suspend fun createServerPlaylist(
             name: String,
