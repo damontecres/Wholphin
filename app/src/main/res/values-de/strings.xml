@@ -759,4 +759,29 @@
     <string name="series">Reihen</string>
     <string name="force_enable">Aktivieren erzwingen</string>
     <string name="force_disable">Deaktivieren erzwingen</string>
+    <string name="season_number_short">S%1$d</string>
+    <string name="level_5_0">5.0</string>
+    <string name="level_5_1">5.1</string>
+    <string name="level_5_2">5.2</string>
+    <string name="level_6_0">6.0</string>
+    <string name="level_6_1">6.1</string>
+    <string name="level_6_2">6.2</string>
+    <string name="avc_level">AVC / H.264 Level</string>
+    <string name="hevc_level">HEVC / H.265 Level</string>
+    <plurals name="filters">
+        <item quantity="one">%1$d Filter</item>
+        <item quantity="other">%1$d Filter</item>
+    </plurals>
+    <string name="direct_play_invalid_dovi_summary">Dolby Vision Dateien direkt abspielen, auch wenn sie vom Server als \"DOVIInvalid\" markiert werden, z.B. pgrofile 8.6</string>
+    <string name="blocklist_verb">Blockliste</string>
+    <string name="dolby_vision_invalid">Ungültiges Dolby Vision</string>
+    <string name="unwatched_count">Ungesehen Anzahl</string>
+    <string name="card_customization">Karten Anpassung</string>
+    <string name="episode_number_text">Episoden Nummer</string>
+    <string name="season_number_text">Staffel Nummer</string>
+    <string name="versions_title">Versionen</string>
+    <string name="unwatched">Ungesehen</string>
+    <string name="level_4_0">4.0</string>
+    <string name="level_4_1">4.1</string>
+    <string name="level_4_2">4.2</string>
 </resources>
