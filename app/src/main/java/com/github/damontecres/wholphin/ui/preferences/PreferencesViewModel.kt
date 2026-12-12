@@ -127,7 +127,7 @@ class PreferencesViewModel
                         identifier = "",
                     )
                 this@PreferencesViewModel.externalPlayers.update { listOf(systemDefault) + externalPlayers }
-                this@PreferencesViewModel.trailerApps.update { listOf(systemDefault) + getTrailerApps(context) }
+                this@PreferencesViewModel.trailerApps.update { listOf(systemDefault) + getYoutubeTrailerApps(context) }
             }
         }
 
@@ -228,9 +228,12 @@ fun getExternalPlayers(context: Context): List<ExternalPlayerApp> {
 /**
  * Lists the apps that handle `vnd.youtube` links, which includes third party clients such as SmartTube
  *
- * See [TrailerService.youTubeIntent] for why this queries that scheme
+ * @see TrailerService.createYouTubeIntent
  */
-fun getTrailerApps(context: Context): List<ExternalPlayerApp> = queryApps(context, TrailerService.youTubeIntent("dQw4w9WgXcQ"))
+fun getYoutubeTrailerApps(context: Context): List<ExternalPlayerApp> {
+    val fakeIntent = TrailerService.createYouTubeIntent("00000000000")
+    return queryApps(context, fakeIntent)
+}
 
 private fun queryApps(
     context: Context,

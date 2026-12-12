@@ -11,8 +11,11 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.LocalTrailer
 import com.github.damontecres.wholphin.data.model.RemoteTrailer
 import com.github.damontecres.wholphin.data.model.Trailer
+import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.nav.Destination
+import com.github.damontecres.wholphin.ui.preferences.getYoutubeTrailerApps
 import dagger.hilt.android.qualifiers.ApplicationContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import timber.log.Timber
@@ -41,7 +44,7 @@ class TrailerService
                                 ?: context.resources.getQuantityString(R.plurals.trailers, 1)
                         val subtitle =
                             when (url.toUri().host) {
-                                "youtube.com", "www.youtube.com" -> "YouTube"
+                                "youtube.com", "www.youtube.com", "youtu.be" -> "YouTube"
                                 else -> null
                             }
                         RemoteTrailer(name, url, subtitle)
@@ -104,13 +107,17 @@ class TrailerService
                     is RemoteTrailer -> {
                         val intents =
                             buildList {
-                                youTubeVideoId(trailer.url)?.let { videoId ->
-                                    val intent = youTubeIntent(videoId)
+                                extractYouTubeVideoId(trailer.url)?.let { videoId ->
                                     // Try the chosen app first, then whichever app Android picks for YouTube links
                                     trailerApp
-                                        ?.let { ComponentName.unflattenFromString(it) }
-                                        ?.let { add(Intent(intent).setComponent(it)) }
-                                    add(intent)
+                                        ?.let { appId ->
+                                            // Make sure player is available, user could have uninstalled it
+                                            if (getYoutubeTrailerApps(context).firstOrNull { it.identifier == appId } != null) {
+                                                createYouTubeIntent(videoId)
+                                                    .setComponent(ComponentName.unflattenFromString(appId))
+                                                    .let(::add)
+                                            }
+                                        }
                                 }
                                 add(Intent(Intent.ACTION_VIEW, trailer.url.toUri()))
                             }
@@ -136,21 +143,22 @@ class TrailerService
             /**
              * Extracts the video ID from a YouTube watch or youtu.be URL, returning null for any other URL
              */
-            fun youTubeVideoId(url: String): String? {
-                val uri = url.toUri()
-                return when (uri.host?.removePrefix("www.")?.removePrefix("m.")) {
-                    "youtube.com" -> uri.getQueryParameter("v")
-                    "youtu.be" -> uri.pathSegments.firstOrNull()
+            fun extractYouTubeVideoId(url: String): String? {
+                val httpUrl = url.toHttpUrlOrNull() ?: return null
+                val domain = httpUrl.let { it.topPrivateDomain() ?: it.host }
+                return when (domain) {
+                    "youtube.com" -> httpUrl.queryParameter("v")
+                    "youtu.be" -> httpUrl.pathSegments.firstOrNull()
                     else -> null
-                }?.takeIf { it.isNotBlank() }
+                }.takeIf { it.isNotNullOrBlank() }
             }
 
             /**
-             * Opens a video in any YouTube client, such as YouTube or SmartTube
+             * Creates an intent to opens video in any YouTube client, such as YouTube or SmartTube
              *
              * Android 12+ offers a web link only to browsers and apps with approved domains, which hides SmartTube
-             * from an https chooser: the `vnd.youtube` scheme skips that approval, so every client that registers it appears
+             * from the chooser: the `vnd.youtube` scheme skips that approval, so every client that registers it appears
              */
-            fun youTubeIntent(videoId: String) = Intent(Intent.ACTION_VIEW, "vnd.youtube://$videoId".toUri())
+            fun createYouTubeIntent(videoId: String) = Intent(Intent.ACTION_VIEW, "vnd.youtube://$videoId".toUri())
         }
     }
