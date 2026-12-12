@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -216,7 +215,6 @@ private fun SeekBarDisplay(
                 Modifier
                     .fillMaxWidth()
                     .height(animatedIndicatorHeight)
-                    .padding(horizontal = 4.dp)
                     .onPreviewKeyEvent { event ->
                         if (!isDpadLeft(event) && !isDpadRight(event)) {
                             Timber.v("Ignoring %s", event)
@@ -284,16 +282,18 @@ private fun SeekBarDisplay(
                     }.focusable(enabled = enabled, interactionSource = interactionSource),
             onDraw = {
                 val yOffset = size.height.div(2)
+                val xStart = yOffset // Accounts for rounded ends extending past the canvas bounds
+                val progressEnd = size.width.times(progress).coerceIn(0f, size.width - xStart)
                 drawLine(
                     color = onSurface.copy(alpha = 0.25f),
-                    start = Offset(x = 0f, y = yOffset),
-                    end = Offset(x = size.width, y = yOffset),
+                    start = Offset(x = xStart, y = yOffset),
+                    end = Offset(x = size.width - xStart, y = yOffset),
                     strokeWidth = size.height,
                     cap = StrokeCap.Round,
                 )
                 drawLine(
                     color = onSurface.copy(alpha = .65f),
-                    start = Offset(x = 0f, y = yOffset),
+                    start = Offset(x = xStart, y = yOffset),
                     end =
                         Offset(
                             x = size.width.times(bufferedProgress),
@@ -304,10 +304,10 @@ private fun SeekBarDisplay(
                 )
                 drawLine(
                     color = color,
-                    start = Offset(x = 0f, y = yOffset),
+                    start = Offset(x = xStart, y = yOffset),
                     end =
                         Offset(
-                            x = size.width.times(progress),
+                            x = progressEnd,
                             y = yOffset,
                         ),
                     strokeWidth = size.height,
@@ -318,7 +318,7 @@ private fun SeekBarDisplay(
                     radius = size.height + 2,
                     center =
                         Offset(
-                            x = size.width.times(progress),
+                            x = progressEnd,
                             y = yOffset,
                         ),
                 )

@@ -1054,4 +1054,6 @@
         <item quantity="one">%1$d Filter</item>
         <item quantity="other">%1$d Filters</item>
     </plurals>
+    <string name="direct_play">Direct</string>
+    <string name="direct_stream">Direct Stream</string>
 </resources>
