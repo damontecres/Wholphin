@@ -1,10 +1,15 @@
 package com.github.damontecres.wholphin.services.syncplay
 
+import android.content.Context
+import android.widget.Toast
 import androidx.datastore.core.DataStore
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.preferences.AppPreferences
+import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.WholphinDispatchers
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -76,6 +81,7 @@ import kotlin.math.abs
 class SyncPlayManager
     @Inject
     constructor(
+        @param:ApplicationContext private val context: Context,
         private val api: ApiClient,
         private val preferencesDataStore: DataStore<AppPreferences>,
         private val serverRepository: ServerRepository,
@@ -475,6 +481,8 @@ class SyncPlayManager
                     _groupInfo.update {
                         it?.copy(participants = (it.participants + update.data).distinct())
                     }
+                    // Match the web client, which toasts the user when a client joins
+                    showToast(context, context.getString(R.string.syncplay_user_joined, update.data), Toast.LENGTH_SHORT)
                 }
 
                 is SyncPlayUserLeftUpdate -> {
@@ -482,6 +490,8 @@ class SyncPlayManager
                     _groupInfo.update {
                         it?.copy(participants = it.participants.filter { name -> name != update.data })
                     }
+                    // Match the web client, which toasts the user when a client leaves
+                    showToast(context, context.getString(R.string.syncplay_user_left, update.data), Toast.LENGTH_SHORT)
                 }
 
                 is SyncPlayStateUpdate -> {

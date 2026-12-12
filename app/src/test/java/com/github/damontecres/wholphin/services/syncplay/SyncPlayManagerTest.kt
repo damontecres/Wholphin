@@ -1,6 +1,9 @@
 package com.github.damontecres.wholphin.services.syncplay
 
+import android.content.Context
+import android.widget.Toast
 import androidx.datastore.core.DataStore
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.CurrentUser
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
@@ -17,13 +20,19 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.yield
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
@@ -58,6 +67,7 @@ import org.jellyfin.sdk.model.api.SyncPlayPlayQueueUpdate
 import org.jellyfin.sdk.model.api.SyncPlayQueueItem
 import org.jellyfin.sdk.model.api.SyncPlayStateUpdate
 import org.jellyfin.sdk.model.api.SyncPlayUserJoinedUpdate
+import org.jellyfin.sdk.model.api.SyncPlayUserLeftUpdate
 import org.jellyfin.sdk.model.api.UtcTimeResponse
 import org.junit.After
 import org.junit.Assert
@@ -69,6 +79,8 @@ import java.util.UUID
 class SyncPlayManagerTest {
     private val testDispatcher = StandardTestDispatcher()
 
+    private val mockContext = mockk<Context>(relaxed = true)
+    private val mockToast = mockk<Toast>()
     private val mockApi = mockk<ApiClient>(relaxed = true)
     private val mockSocketApi = mockk<SocketApi>()
     private val mockSyncPlayApi = mockk<SyncPlayApi>(relaxed = true)
@@ -128,7 +140,7 @@ class SyncPlayManagerTest {
      * Creates the manager and waits for its websocket subscriptions to start
      */
     private fun TestScope.createManager(): SyncPlayManager {
-        val manager = SyncPlayManager(mockApi, mockDataStore, mockServerRepository)
+        val manager = SyncPlayManager(mockContext, mockApi, mockDataStore, mockServerRepository)
         testScheduler.runCurrent()
         return manager
     }
@@ -228,6 +240,11 @@ class SyncPlayManagerTest {
     @Before
     fun setUp() {
         WholphinDispatchers.configure(testDispatcher)
+        Dispatchers.setMain(testDispatcher)
+
+        mockkStatic(Toast::class)
+        every { Toast.makeText(any(), any<CharSequence>(), any()) } returns mockToast
+        every { mockToast.show() } returns Unit
 
         every { mockApi.webSocket } returns mockSocketApi
         every {
@@ -275,6 +292,8 @@ class SyncPlayManagerTest {
     @After
     fun tearDown() {
         WholphinDispatchers.reset()
+        Dispatchers.resetMain()
+        unmockkStatic(Toast::class)
     }
 
     @Test
@@ -304,10 +323,31 @@ class SyncPlayManagerTest {
         runManagerTest { manager ->
             joinTestGroup(manager)
 
+            every { mockContext.getString(R.string.syncplay_user_joined, "user2") } returns
+                "user2 has joined the group."
             groupUpdateFlow.emit(groupMessage(SyncPlayUserJoinedUpdate(groupId = groupId, data = "user2")))
             testScheduler.runCurrent()
 
             Assert.assertEquals(listOf("user1", "user2"), manager.groupInfo.value?.participants)
+            verify { Toast.makeText(mockContext, "user2 has joined the group.", Toast.LENGTH_SHORT) }
+            verify { mockToast.show() }
+        }
+
+    @Test
+    fun `User left update removes participant`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+
+            groupUpdateFlow.emit(groupMessage(SyncPlayUserJoinedUpdate(groupId = groupId, data = "user2")))
+            testScheduler.runCurrent()
+            Assert.assertEquals(listOf("user1", "user2"), manager.groupInfo.value?.participants)
+
+            every { mockContext.getString(R.string.syncplay_user_left, "user2") } returns "user2 has left the group."
+            groupUpdateFlow.emit(groupMessage(SyncPlayUserLeftUpdate(groupId = groupId, data = "user2")))
+            testScheduler.runCurrent()
+
+            Assert.assertEquals(listOf("user1"), manager.groupInfo.value?.participants)
+            verify { Toast.makeText(mockContext, "user2 has left the group.", Toast.LENGTH_SHORT) }
         }
 
     @Test

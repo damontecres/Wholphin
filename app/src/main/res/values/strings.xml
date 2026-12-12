@@ -1005,4 +1005,6 @@
     <string name="syncplay_state_paused">Paused</string>
     <string name="syncplay_state_playing">Playing</string>
     <string name="syncplay_error">SyncPlay error</string>
+    <string name="syncplay_user_joined">%1$s has joined the group.</string>
+    <string name="syncplay_user_left">%1$s has left the group.</string>
 </resources>
