@@ -23,7 +23,7 @@ enum class DiscoverSort(
     POPULARITY("popularity", R.string.popularity),
     RELEASE_DATE("release_date", R.string.sort_by_date_released, "first_air_date"),
     TMDB_VOTE("vote_average", R.string.community_rating),
-    ALPHABETICAL("original_title", R.string.sort_by_name),
+    ALPHABETICAL("original_title", R.string.sort_by_name, "original_name"),
 }
 
 private val SortOrder.key get() =

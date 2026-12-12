@@ -63,6 +63,8 @@ message PlaybackOverrides{
   HdrOverrideMode dovi_profile_8_override = 12;
   HdrOverrideMode hdr10_override = 13;
   HdrOverrideMode hdr10_plus_override = 14;
+  int32 avc_level = 15;
+  int32 hevc_level = 16;
 }
 
 message PlaybackPreferences {
@@ -211,6 +213,34 @@ message InterfacePreferences {
   bool show_logos = 13;
   SearchPreferences search_preferences = 14;
   repeated DisplayToggle display_toggles = 15;
+
+  CardInterfacePreferences card_interface_preferences = 16;
+}
+
+message CardInterfacePreferences {
+  // Progress
+  repeated WatchedIndicatorType watched_indicator = 1;
+  repeated WatchedIndicatorType watched_progress = 2;
+
+  // Other indicators
+  bool favorite_indicator = 3;
+  bool unwatched_count = 4;
+  bool versions_indicator = 5;
+
+  // Episodes
+  bool episode_season_number = 6;
+  bool episode_episode_number = 7;
+}
+
+enum WatchedIndicatorType {
+  MOVIE = 0;
+  EPISODE = 1;
+  TV_SEASON = 2;
+  TV_SHOW = 3;
+  COLLECTION = 4;
+  PLAYLIST = 5;
+  // Gap to add more later
+  OTHER = 100;
 }
 
 message AdvancedPreferences {
@@ -242,6 +272,7 @@ message ExperimentalPreferences {
   bool disable_audio_offload = 4;
   bool prefer_dolby_vision_over_hdr10_plus = 5;
   bool convert_dolby_vision_profile_7 = 6;
+  bool direct_play_invalid_dolby_vision = 7;
 }
 
 message AppPreferences {

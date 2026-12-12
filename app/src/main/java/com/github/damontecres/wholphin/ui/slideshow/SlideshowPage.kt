@@ -4,7 +4,10 @@ import android.annotation.SuppressLint
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -53,13 +56,9 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.annotation.ExperimentalCoilApi
 import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.useExistingImageAsPlaceholder
 import coil3.request.ImageRequest
-import coil3.request.transitionFactory
-import coil3.size.Size
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.ui.AppColors
-import com.github.damontecres.wholphin.ui.CrossFadeFactory
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -71,7 +70,6 @@ import com.github.damontecres.wholphin.util.LoadingState
 import org.jellyfin.sdk.model.api.MediaType
 import timber.log.Timber
 import kotlin.math.abs
-import kotlin.time.Duration.Companion.milliseconds
 
 private const val TAG = "ImagePage"
 private const val DEBUG = false
@@ -320,134 +318,134 @@ fun SlideshowPage(
                         LaunchedEffect(imageState) {
                             reset(true)
                         }
-                        if (imageState.image.data.mediaType == MediaType.VIDEO) {
-                            LaunchedEffect(imageState.id) {
-                                val mediaItem =
-                                    MediaItem
-                                        .Builder()
-                                        .setUri(imageState.url)
-                                        .build()
-                                player.setMediaItem(mediaItem)
-                                player.repeatMode =
-                                    if (slideshowState.enabled) {
-                                        Player.REPEAT_MODE_OFF
-                                    } else {
-                                        Player.REPEAT_MODE_ONE
-                                    }
-                                player.prepare()
-                                player.play()
-                                viewModel.pulseSlideshow(Long.MAX_VALUE)
-                            }
-                            LifecycleStartEffect(Unit) {
-                                onStopOrDispose {
-                                    player.stop()
-                                }
-                            }
-                            val contentScale = ContentScale.Fit
-                            val scaledModifier =
-                                Modifier.resizeWithContentScale(
-                                    contentScale,
-                                    presentationState.videoSizeDp,
-                                )
-                            PlayerSurface(
-                                player = player,
-                                surfaceType = SURFACE_TYPE_SURFACE_VIEW,
-                                modifier =
-                                    scaledModifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            scaleX = zoomAnimation
-                                            scaleY = zoomAnimation
-                                            translationX = panXAnimation
-                                            translationY = panYAnimation
-                                        }.rotate(rotateAnimation),
-                            )
-                            if (presentationState.coverSurface) {
-                                Box(
-                                    Modifier
-                                        .matchParentSize()
-                                        .background(Color.Black),
-                                )
-                            }
-                        } else {
-                            val colorFilter =
-                                remember(imageState.id, imageFilter) {
-                                    if (imageFilter.hasImageFilter()) {
-                                        ColorMatrixColorFilter(imageFilter.colorMatrix)
-                                    } else {
-                                        null
-                                    }
-                                }
-                            // If the image loading is large, show the thumbnail while waiting
-                            // TODO
-                            val showLoadingThumbnail = true
-                            SubcomposeAsyncImage(
-                                modifier =
-                                    Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            scaleX = zoomAnimation
-                                            scaleY = zoomAnimation
-                                            translationX = panXAnimation
-                                            translationY = panYAnimation
-
-                                            val xTransform =
-                                                (screenWidth - panXAnimation) / (screenWidth * 2)
-                                            val yTransform =
-                                                (screenHeight - panYAnimation) / (screenHeight * 2)
-                                            if (DEBUG) {
-                                                Timber.d(
-                                                    "graphicsLayer: xTransform=$xTransform, yTransform=$yTransform",
-                                                )
-                                            }
-
-                                            transformOrigin =
-                                                TransformOrigin(xTransform, yTransform)
-                                        }.rotate(rotateAnimation),
-                                model =
-                                    ImageRequest
-                                        .Builder(LocalContext.current)
-                                        .data(imageState.url)
-                                        .apply {
-                                            // Fixes images noting being full size when resolutions change
-                                            // See: https://github.com/damontecres/Wholphin/pull/1089
-                                            if (isZoomed) size(Size.ORIGINAL)
-                                        }.transitionFactory(CrossFadeFactory(750.milliseconds))
-                                        .useExistingImageAsPlaceholder(true)
-                                        .build(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Fit,
-                                colorFilter = colorFilter,
-                                error = {
-                                    Text(
-                                        modifier =
-                                            Modifier
-                                                .align(Alignment.Center),
-                                        text = "Error loading image",
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                    )
-                                },
-                                // Ensure that if an image takes a long time to load, it won't be skipped
-                                onLoading = {
+                        Crossfade(
+                            targetState = imageState,
+                            animationSpec = tween(durationMillis = 750, easing = LinearEasing),
+                            modifier = Modifier.fillMaxSize(),
+                        ) { imageState ->
+                            if (imageState.image.data.mediaType == MediaType.VIDEO) {
+                                LaunchedEffect(imageState.id) {
+                                    val mediaItem =
+                                        MediaItem
+                                            .Builder()
+                                            .setUri(imageState.url)
+                                            .build()
+                                    player.setMediaItem(mediaItem)
+                                    player.repeatMode =
+                                        if (slideshowState.enabled) {
+                                            Player.REPEAT_MODE_OFF
+                                        } else {
+                                            Player.REPEAT_MODE_ONE
+                                        }
+                                    player.prepare()
+                                    player.play()
                                     viewModel.pulseSlideshow(Long.MAX_VALUE)
-                                },
-                                onSuccess = {
-                                    viewModel.pulseSlideshow()
-                                },
-                                onError = {
-                                    Timber.e(
-                                        it.result.throwable,
-                                        "Error loading image ${imageState.id}",
+                                }
+                                LifecycleStartEffect(Unit) {
+                                    onStopOrDispose {
+                                        player.stop()
+                                    }
+                                }
+                                val contentScale = ContentScale.Fit
+                                val scaledModifier =
+                                    Modifier.resizeWithContentScale(
+                                        contentScale,
+                                        presentationState.videoSizeDp,
                                     )
-                                    Toast
-                                        .makeText(
-                                            context,
-                                            "Error loading image: ${it.result.throwable.localizedMessage}",
-                                            Toast.LENGTH_LONG,
-                                        ).show()
-                                    viewModel.pulseSlideshow()
-                                },
-                            )
+                                PlayerSurface(
+                                    player = player,
+                                    surfaceType = SURFACE_TYPE_SURFACE_VIEW,
+                                    modifier =
+                                        scaledModifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                scaleX = zoomAnimation
+                                                scaleY = zoomAnimation
+                                                translationX = panXAnimation
+                                                translationY = panYAnimation
+                                            }.rotate(rotateAnimation),
+                                )
+                                if (presentationState.coverSurface) {
+                                    Box(
+                                        Modifier
+                                            .matchParentSize()
+                                            .background(Color.Black),
+                                    )
+                                }
+                            } else {
+                                val colorFilter =
+                                    remember(imageState.id, imageFilter) {
+                                        if (imageFilter.hasImageFilter()) {
+                                            ColorMatrixColorFilter(imageFilter.colorMatrix)
+                                        } else {
+                                            null
+                                        }
+                                    }
+                                // If the image loading is large, show the thumbnail while waiting
+                                // TODO
+                                val showLoadingThumbnail = true
+                                SubcomposeAsyncImage(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                scaleX = zoomAnimation
+                                                scaleY = zoomAnimation
+                                                translationX = panXAnimation
+                                                translationY = panYAnimation
+
+                                                val xTransform =
+                                                    (screenWidth - panXAnimation) / (screenWidth * 2)
+                                                val yTransform =
+                                                    (screenHeight - panYAnimation) / (screenHeight * 2)
+                                                if (DEBUG) {
+                                                    Timber.d(
+                                                        "graphicsLayer: xTransform=$xTransform, yTransform=$yTransform",
+                                                    )
+                                                }
+
+                                                transformOrigin =
+                                                    TransformOrigin(xTransform, yTransform)
+                                            }.rotate(rotateAnimation),
+                                    model =
+                                        ImageRequest
+                                            .Builder(LocalContext.current)
+                                            .data(imageState.url)
+                                            .build(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    colorFilter = colorFilter,
+                                    error = {
+                                        Text(
+                                            modifier =
+                                                Modifier
+                                                    .align(Alignment.Center),
+                                            text = "Error loading image",
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                        )
+                                    },
+                                    // Ensure that if an image takes a long time to load, it won't be skipped
+                                    onLoading = {
+                                        viewModel.pulseSlideshow(Long.MAX_VALUE)
+                                    },
+                                    onSuccess = {
+                                        viewModel.pulseSlideshow()
+                                    },
+                                    onError = {
+                                        Timber.e(
+                                            it.result.throwable,
+                                            "Error loading image ${imageState.id}",
+                                        )
+                                        Toast
+                                            .makeText(
+                                                context,
+                                                "Error loading image: ${it.result.throwable.localizedMessage}",
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                        viewModel.pulseSlideshow()
+                                    },
+                                )
+                            }
                         }
                     }
                 }
