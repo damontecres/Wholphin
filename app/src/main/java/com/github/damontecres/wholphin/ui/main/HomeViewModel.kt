@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.HomeRowConfig
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
+import com.github.damontecres.wholphin.data.model.withUserData
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.DatePlayedService
@@ -19,6 +20,8 @@ import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.NavDrawerService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.ServerReportService
+import com.github.damontecres.wholphin.services.UserDataService
+import com.github.damontecres.wholphin.services.UserDataUpdate
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
 import com.github.damontecres.wholphin.ui.collectLatestIn
@@ -42,6 +45,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -71,6 +76,7 @@ class HomeViewModel
         private val userPreferencesService: UserPreferencesService,
         private val mediaManagementService: MediaManagementService,
         private val latestNextUpService: LatestNextUpService,
+        private val userDataService: UserDataService,
     ) : ViewModel() {
         private val _state = MutableStateFlow(HomeState.EMPTY)
         val state: StateFlow<HomeState> = _state
@@ -78,6 +84,20 @@ class HomeViewModel
         private var dataLoadingJob: Job? = null
 
         init {
+            // Played state and progress changed elsewhere: patch the items now, and fetch the
+            // watching rows again since items may enter or leave them
+            userDataService.userDataFlow
+                .onEach { update ->
+                    _state.update { it.copy(homeRows = patchRows(it.homeRows, update)) }
+                    // Errors must not end the collection
+                    try {
+                        withContext(WholphinDispatchers.IO) { refreshWatchingRows() }
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        Timber.e(ex, "Error refreshing watching rows")
+                    }
+                }.launchIn(viewModelScope)
             datePlayedService.invalidateAll()
             serverRepository.currentUserDtoFlow
                 .combinePair(homeSettingsService.currentSettings)
@@ -289,6 +309,35 @@ class HomeViewModel
             }
         }
 
+        private suspend fun refreshWatchingRows() {
+            val userDto = serverRepository.currentUserDto ?: return
+            val settings = state.value.settings
+            val watchingRows = settings.rows.withIndex().filter { isWatchingRow(it.value.config) }
+            if (watchingRows.isEmpty()) return
+            val prefs = userPreferencesService.getCurrent().appPreferences.homePagePreferences
+            val libraries = navDrawerService.getAllUserLibraries(userDto.id, userDto.tvAccess)
+            watchingRows.forEach { (index, row) ->
+                val data =
+                    homeDataService.fetchDataForRow(
+                        row = row.config,
+                        scope = viewModelScope,
+                        prefs = prefs,
+                        userDto = userDto,
+                        libraries = libraries,
+                        limit = prefs.maxItemsPerRow,
+                        isRefresh = true,
+                    )
+                Timber.v("Refreshed watching row %s after user data change", index)
+                _state.update {
+                    if (it.settings == settings && index in it.homeRows.indices) {
+                        it.copy(homeRows = it.homeRows.toMutableList().apply { set(index, data) })
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
+
         fun setWatched(
             itemId: UUID,
             played: Boolean,
@@ -375,6 +424,26 @@ data class HomeState(
             )
     }
 }
+
+/**
+ * Replace the user data of the item in every loaded row; rows without the item stay the same
+ */
+internal fun patchRows(
+    rows: List<HomeRowLoadingState>,
+    update: UserDataUpdate,
+): List<HomeRowLoadingState> =
+    rows.map { row ->
+        if (row is HomeRowLoadingState.Success && row.items.any { it?.id == update.itemId }) {
+            row.copy(
+                items =
+                    row.items.map {
+                        if (it?.id == update.itemId) it.withUserData(update.userData) else it
+                    },
+            )
+        } else {
+            row
+        }
+    }
 
 /**
  * Whether a row is a "is watching" type

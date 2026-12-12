@@ -31,6 +31,7 @@ import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.PlaylistCreationResult
 import com.github.damontecres.wholphin.services.PlaylistCreator
 import com.github.damontecres.wholphin.services.StreamChoiceService
+import com.github.damontecres.wholphin.services.UserDataService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.LoadingPage
@@ -79,6 +80,7 @@ class PlayExternalViewModel
         private val streamChoiceService: StreamChoiceService,
         private val navigationManager: NavigationManager,
         private val userPreferencesService: UserPreferencesService,
+        private val userDataService: UserDataService,
     ) : ViewModel() {
         val launched = savedStateHandle.getMutableStateFlow("launched", false)
         val state = MutableStateFlow(PlayExternalState())
@@ -363,6 +365,11 @@ class PlayExternalViewModel
                                     failed = false,
                                 ),
                             )
+                            try {
+                                userDataService.refresh(itemId)
+                            } catch (ex: Exception) {
+                                Timber.w(ex, "Could not refresh user data of %s", itemId)
+                            }
                         }
                     } else {
                         Timber.w(
