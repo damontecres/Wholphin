@@ -447,10 +447,7 @@ fun AlbumDetailsPage(
                 onShowOverview = {},
                 onClickWatch = viewModel::setWatched,
                 onClickFavorite = viewModel::setFavorite,
-                onClickAddPlaylist = { itemId ->
-                    playlistViewModel.loadPlaylists()
-                    showPlaylistDialog.makePresent(itemId)
-                },
+                onClickAddPlaylist = showPlaylistDialog::showFor,
                 onSendMediaInfo = viewModel.serverReportService::sendMediaReportFor,
                 onDeleteItem = viewModel::deleteItem,
                 onChooseVersion = { _, _ -> },
