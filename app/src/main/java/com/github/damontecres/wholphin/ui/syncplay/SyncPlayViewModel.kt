@@ -34,7 +34,6 @@ class SyncPlayViewModel
             val groups: List<GroupInfoDto> = emptyList(),
             val loading: Boolean = true,
             val busy: Boolean = false,
-            val newGroupName: String = "",
         )
 
         private val _state = MutableStateFlow(State())
@@ -59,18 +58,14 @@ class SyncPlayViewModel
             }
         }
 
-        fun onGroupNameChange(name: String) {
-            _state.update { it.copy(newGroupName = name) }
-        }
-
-        fun createGroup() {
-            val name = _state.value.newGroupName.trim()
-            if (name.isEmpty() || _state.value.busy) return
+        fun createGroup(name: String) {
+            val trimmedName = name.trim()
+            if (trimmedName.isEmpty() || _state.value.busy) return
             busyJob?.cancel()
             busyJob =
                 viewModelScope.launchIO {
-                    _state.update { it.copy(busy = true, newGroupName = "") }
-                    runCatching { syncPlayManager.createGroup(name) }
+                    _state.update { it.copy(busy = true) }
+                    runCatching { syncPlayManager.createGroup(trimmedName) }
                         .onFailure {
                             Timber.e(it, "Failed to create SyncPlay group")
                             showToast(context, context.getString(R.string.syncplay_error), Toast.LENGTH_SHORT)
