@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -108,7 +109,7 @@ fun AddSeerrServerApiKey(
                         },
                     ),
                 isInputValid = { true },
-                modifier = Modifier.focusRequester(focusRequester),
+                modifier = Modifier.focusRequester(focusRequester).testTag("url"),
             )
         }
         Row(
@@ -140,7 +141,7 @@ fun AddSeerrServerApiKey(
                         onGo = { onSubmit.invoke(url, apiKey) },
                     ),
                 isInputValid = { true },
-                modifier = Modifier.focusRequester(passwordFocusRequester),
+                modifier = Modifier.focusRequester(passwordFocusRequester).testTag("apikey"),
             )
         }
         error?.let {
@@ -232,7 +233,7 @@ fun AddSeerrServerUsername(
                         },
                     ),
                 isInputValid = { true },
-                modifier = Modifier.focusRequester(focusRequester),
+                modifier = Modifier.focusRequester(focusRequester).testTag("url"),
             )
         }
         Row(
@@ -267,7 +268,7 @@ fun AddSeerrServerUsername(
                         },
                     ),
                 isInputValid = { true },
-                modifier = Modifier.focusRequester(usernameFocusRequester),
+                modifier = Modifier.focusRequester(usernameFocusRequester).testTag("username"),
             )
         }
         Row(
@@ -300,7 +301,7 @@ fun AddSeerrServerUsername(
                         onGo = { onSubmit.invoke(url, username, password) },
                     ),
                 isInputValid = { true },
-                modifier = Modifier.focusRequester(passwordFocusRequester),
+                modifier = Modifier.focusRequester(passwordFocusRequester).testTag("password"),
             )
         }
         error?.let {
@@ -393,7 +394,7 @@ fun AddSeerrServerQuickConnect(
                         },
                     ),
                 isInputValid = { true },
-                modifier = Modifier.focusRequester(focusRequester),
+                modifier = Modifier.focusRequester(focusRequester).testTag("url"),
             )
         }
 

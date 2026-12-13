@@ -162,8 +162,9 @@ fun AddSeerServerDialog(
     onSubmit: (url: String, username: String, passwordOrApiKey: String, method: SeerrAuthMethod) -> Unit,
     onResetStatus: () -> Unit,
     onDismissRequest: () -> Unit,
+    authMethod: SeerrAuthMethod? = null,
 ) {
-    var authMethod by remember { mutableStateOf<SeerrAuthMethod?>(null) }
+    var authMethod by remember { mutableStateOf<SeerrAuthMethod?>(authMethod) }
     LaunchedEffect(status) {
         if (status is LoadingState.Success) {
             onDismissRequest.invoke()

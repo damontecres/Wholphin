@@ -722,6 +722,12 @@ components:
           type: boolean
         enableSpecialEpisodes:
           type: boolean
+        localLogin:
+          type: boolean
+        mediaServerLogin:
+          type: boolean
+        mediaServerType:
+          type: integer
     MovieResult:
       type: object
       required:

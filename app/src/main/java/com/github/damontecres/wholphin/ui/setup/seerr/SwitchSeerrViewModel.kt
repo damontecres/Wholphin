@@ -8,7 +8,6 @@ import com.github.damontecres.wholphin.api.seerr.infrastructure.ClientException
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.SeerrAuthMethod
 import com.github.damontecres.wholphin.services.SeerrServerRepository
-import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.services.ServerPluginApi
 import com.github.damontecres.wholphin.services.hilt.StandardOkHttpClient
 import com.github.damontecres.wholphin.ui.launchDefault
@@ -36,12 +35,10 @@ class SwitchSeerrViewModel
         private val api: ApiClient,
         @param:StandardOkHttpClient val okHttpClient: OkHttpClient,
         private val seerrServerRepository: SeerrServerRepository,
-        private val seerrService: SeerrService,
         private val serverRepository: ServerRepository,
         private val serverPluginApi: ServerPluginApi,
     ) : ViewModel() {
         val currentUser = serverRepository.currentUserFlow
-        val currentSeerrServer = seerrServerRepository.currentServer
 
         private val _state = MutableStateFlow<SwitchSeerrState>(SwitchSeerrState())
         val state: StateFlow<SwitchSeerrState> = _state
