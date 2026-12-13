@@ -94,6 +94,7 @@ fun SeerrDialog(
                         initialUrl = state.initialUrl,
                         currentUsername = currentUser?.name,
                         status = state.serverConnectionStatus,
+                        quickConnectEnable = state.quickConnectEnable,
                         onSubmit = seerrVm::submitServer,
                         onResetStatus = seerrVm::resetStatus,
                         onDismissRequest = onDismissRequest,
@@ -157,6 +158,7 @@ fun AddSeerServerDialog(
     currentUsername: String?,
     initialUrl: String?,
     status: LoadingState,
+    quickConnectEnable: Boolean,
     onSubmit: (url: String, username: String, passwordOrApiKey: String, method: SeerrAuthMethod) -> Unit,
     onResetStatus: () -> Unit,
     onDismissRequest: () -> Unit,
@@ -202,8 +204,27 @@ fun AddSeerServerDialog(
             }
         }
 
+        SeerrAuthMethod.QUICK_CONNECT -> {
+            BasicDialog(
+                onDismissRequest = { authMethod = null },
+                properties = DialogProperties(usePlatformDefaultWidth = true),
+            ) {
+                AddSeerrServerQuickConnect(
+                    initialUrl = initialUrl ?: "",
+                    onSubmit = { url ->
+                        onSubmit.invoke(url, currentUsername ?: "", "", auth)
+                    },
+                    onUseDifferentUser = { authMethod = SeerrAuthMethod.JELLYFIN },
+                    username = currentUsername ?: "",
+                    status = status,
+                    modifier = Modifier.widthIn(min = 320.dp),
+                )
+            }
+        }
+
         null -> {
             ChooseSeerrLoginType(
+                quickConnectEnable = quickConnectEnable,
                 onDismissRequest = onDismissRequest,
                 onChoose = {
                     onResetStatus.invoke()
@@ -216,6 +237,7 @@ fun AddSeerServerDialog(
 
 @Composable
 fun ChooseSeerrLoginType(
+    quickConnectEnable: Boolean,
     onDismissRequest: () -> Unit,
     onChoose: (SeerrAuthMethod) -> Unit,
 ) {
@@ -231,7 +253,10 @@ fun ChooseSeerrLoginType(
                     ),
                     DialogItem(
                         text = stringResource(R.string.seerr_jellyfin_user),
-                        onClick = { onChoose.invoke(SeerrAuthMethod.JELLYFIN) },
+                        onClick = {
+                            val authMethod = if (quickConnectEnable) SeerrAuthMethod.QUICK_CONNECT else SeerrAuthMethod.JELLYFIN
+                            onChoose.invoke(authMethod)
+                        },
                     ),
                     DialogItem(
                         text = stringResource(R.string.seerr_local_user),

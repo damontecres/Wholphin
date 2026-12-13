@@ -64,6 +64,7 @@ fun rememberSeerrDialogBody(
         when (user.authMethod) {
             SeerrAuthMethod.LOCAL,
             SeerrAuthMethod.JELLYFIN,
+            SeerrAuthMethod.QUICK_CONNECT,
             -> user.username ?: stringResource(R.string.unknown)
 
             SeerrAuthMethod.API_KEY -> stringResource(R.string.api_key)
@@ -71,7 +72,11 @@ fun rememberSeerrDialogBody(
     val method =
         when (user.authMethod) {
             SeerrAuthMethod.LOCAL -> R.string.seerr_local_user
-            SeerrAuthMethod.JELLYFIN -> R.string.seerr_jellyfin_user
+
+            SeerrAuthMethod.JELLYFIN,
+            SeerrAuthMethod.QUICK_CONNECT,
+            -> R.string.seerr_jellyfin_user
+
             SeerrAuthMethod.API_KEY -> 0
         }.let {
             if (it != 0) " (${stringResource(it)})" else ""

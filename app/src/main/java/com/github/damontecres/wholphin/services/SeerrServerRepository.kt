@@ -150,8 +150,8 @@ class SeerrServerRepository
         suspend fun addAndChangeServer(
             url: String,
             authMethod: SeerrAuthMethod,
-            username: String,
-            password: String,
+            username: String?,
+            password: String?,
         ) {
             var server = seerrServerDao.getServer(url)
             if (server == null) {

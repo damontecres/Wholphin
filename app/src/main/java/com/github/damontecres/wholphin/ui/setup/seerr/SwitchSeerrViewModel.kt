@@ -7,7 +7,6 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.api.seerr.infrastructure.ClientException
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.SeerrAuthMethod
-import com.github.damontecres.wholphin.services.SeerrApi
 import com.github.damontecres.wholphin.services.SeerrServerRepository
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.services.ServerPluginApi
@@ -26,7 +25,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.jellyfin.sdk.api.client.ApiClient
-import org.jellyfin.sdk.api.client.extensions.quickConnectApi
+import org.jellyfin.sdk.api.client.extensions.authenticationApi
 import timber.log.Timber
 
 @HiltViewModel
@@ -52,13 +51,14 @@ class SwitchSeerrViewModel
                 val quickConnectJob =
                     launchIO {
                         try {
-                            val quickConnectEnabled by api.quickConnectApi.getQuickConnectEnabled()
+                            val quickConnectEnabled by api.authenticationApi.getQuickConnectEnabled()
                             _state.update { it.copy(quickConnectEnable = quickConnectEnabled) }
                         } catch (ex: Exception) {
                             Timber.e(ex, "Error fetching quick connect enabled")
+                            _state.update { it.copy(quickConnectEnable = false) }
                         }
                     }
-                val serverPluginJon =
+                val serverPluginJob =
                     launchIO {
                         if (serverRepository.serverPluginInstalled.value) {
                             try {
@@ -67,11 +67,12 @@ class SwitchSeerrViewModel
                                 }
                             } catch (ex: Exception) {
                                 Timber.e(ex, "Error fetching seerr settings")
+                                _state.update { it.copy(initialUrl = null) }
                             }
                         }
                     }
                 quickConnectJob.join()
-                serverPluginJon.join()
+                serverPluginJob.join()
                 _state.update { it.copy(loading = LoadingState.Success) }
             }
         }
@@ -147,6 +148,15 @@ class SwitchSeerrViewModel
                                 passwordOrApiKey,
                             )
                         }
+
+                        SeerrAuthMethod.QUICK_CONNECT -> {
+                            seerrServerRepository.addAndChangeServer(
+                                url.toString(),
+                                authMethod,
+                                null,
+                                null,
+                            )
+                        }
                     }
                     _state.update { it.copy(serverConnectionStatus = LoadingState.Success) }
                 } else {
@@ -187,16 +197,6 @@ class SwitchSeerrViewModel
 
         fun resetStatus() {
             _state.update { it.copy(serverConnectionStatus = LoadingState.Pending) }
-        }
-
-        fun quickConnectAuth(url: String) {
-            viewModelScope.launchIO {
-                if (state.value.quickConnectEnable) {
-                    SeerrApi()
-                } else {
-                    // TODO
-                }
-            }
         }
     }
 

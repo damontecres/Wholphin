@@ -4,6 +4,8 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -328,6 +330,115 @@ fun AddSeerrServerUsername(
     }
 }
 
+@Composable
+fun AddSeerrServerQuickConnect(
+    initialUrl: String,
+    onSubmit: (url: String) -> Unit,
+    onUseDifferentUser: () -> Unit,
+    username: String,
+    status: LoadingState,
+    modifier: Modifier = Modifier,
+) {
+    var error by remember(status) { mutableStateOf((status as? LoadingState.Error)?.localizedMessage) }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier =
+            modifier
+                .focusGroup()
+                .padding(16.dp)
+                .wrapContentSize(),
+    ) {
+        var url by remember { mutableStateOf(initialUrl) }
+
+        val focusRequester = remember { FocusRequester() }
+
+        LaunchedEffect(Unit) {
+            focusRequester.tryRequestFocus()
+        }
+        Text(
+            text = stringResource(R.string.login) + ": $username",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        ) {
+            Text(
+                text = stringResource(R.string.url),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier =
+                    Modifier
+                        .padding(end = 8.dp),
+            )
+            EditTextBox(
+                value = url,
+                onValueChange = {
+                    error = null
+                    url = it
+                },
+                keyboardOptions =
+                    KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Go,
+                    ),
+                keyboardActions =
+                    KeyboardActions(
+                        onGo = {
+                            onSubmit.invoke(url)
+                        },
+                    ),
+                isInputValid = { true },
+                modifier = Modifier.focusRequester(focusRequester),
+            )
+        }
+
+        error?.let {
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.titleLarge,
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Button(
+                onClick = onUseDifferentUser,
+                enabled =
+                    error.isNullOrBlank() && url.isNotNullOrBlank() &&
+                        status != LoadingState.Loading,
+                modifier = Modifier,
+            ) {
+                Text(text = "Use different username")
+            }
+            Button(
+                onClick = { onSubmit.invoke(url) },
+                enabled =
+                    error.isNullOrBlank() && url.isNotNullOrBlank() &&
+                        status != LoadingState.Loading,
+                modifier = Modifier,
+            ) {
+                if (status != LoadingState.Loading) {
+                    Text(text = stringResource(R.string.quick_connect))
+                } else {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.border,
+                        modifier =
+                            Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @PreviewTvSpec
 @Composable
 private fun AddSeerrServerUsernamePreview() {
@@ -338,6 +449,21 @@ private fun AddSeerrServerUsernamePreview() {
             username = "test",
             status = LoadingState.Pending,
             modifier = Modifier,
+        )
+    }
+}
+
+@PreviewTvSpec
+@Composable
+private fun AddSeerrServerUsernameQuickConnect() {
+    WholphinTheme {
+        AddSeerrServerQuickConnect(
+            initialUrl = "",
+            onSubmit = { },
+            onUseDifferentUser = {},
+            username = "test",
+            status = LoadingState.Pending,
+            modifier = Modifier.width(320.dp),
         )
     }
 }
