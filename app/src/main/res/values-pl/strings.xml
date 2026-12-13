@@ -834,4 +834,5 @@
         <item quantity="many">%1$d filtrów</item>
         <item quantity="other">%1$d filtrów</item>
     </plurals>
+    <string name="blocklist_verb">Czarna lista</string>
 </resources>
