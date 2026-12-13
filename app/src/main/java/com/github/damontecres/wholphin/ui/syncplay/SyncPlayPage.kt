@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -59,6 +59,7 @@ fun SyncPlayPage(
     var showCreateGroupDialog by remember { mutableStateOf(false) }
 
     val focusRequester = remember { FocusRequester() }
+    val firstGroupFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         focusRequester.tryRequestFocus()
     }
@@ -102,11 +103,12 @@ fun SyncPlayPage(
                     )
                 }
             } else {
-                items(state.groups, key = { it.groupId }) { group ->
+                itemsIndexed(state.groups, key = { _, group -> group.groupId }) { index, group ->
                     GroupRow(
                         group = group,
                         busy = state.busy,
                         onJoin = { viewModel.joinGroup(group.groupId) },
+                        joinButtonFocusRequester = if (index == 0) firstGroupFocusRequester else null,
                     )
                 }
             }
@@ -119,6 +121,15 @@ fun SyncPlayPage(
                     )
                 }
             }
+        }
+    }
+
+    // The initial focus request above fires while the group list is still loading, so focus
+    // lands on the create group button. Once the groups have loaded, move it to the join
+    // button of the first group instead (also re-focuses after leaving a group on this page)
+    if (groupInfo == null && state.groups.isNotEmpty()) {
+        LaunchedEffect(Unit) {
+            firstGroupFocusRequester.tryRequestFocus()
         }
     }
 
@@ -282,6 +293,7 @@ private fun GroupRow(
     group: GroupInfoDto,
     busy: Boolean,
     onJoin: () -> Unit,
+    joinButtonFocusRequester: FocusRequester? = null,
 ) {
     ListItem(
         enabled = true,
@@ -307,6 +319,7 @@ private fun GroupRow(
             TextButton(
                 onClick = onJoin,
                 enabled = !busy,
+                modifier = joinButtonFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
             ) {
                 Text(text = stringResource(R.string.syncplay_join))
             }
