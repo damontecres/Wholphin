@@ -994,7 +994,7 @@
 
     <string name="syncplay_current_group">Current group</string>
     <string name="syncplay_create_group">Create group</string>
-    <string name="syncplay_group_name">Group name</string>
+    <string name="syncplay_group_default_title">%1$s\'s group</string>
     <string name="syncplay_join">Join</string>
     <string name="syncplay_leave">Leave</string>
     <string name="syncplay_participants">participants</string>

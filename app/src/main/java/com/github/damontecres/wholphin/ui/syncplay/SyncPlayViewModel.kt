@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.services.syncplay.SyncPlayManager
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.showToast
@@ -29,6 +30,7 @@ class SyncPlayViewModel
     constructor(
         @param:ApplicationContext private val context: Context,
         private val syncPlayManager: SyncPlayManager,
+        private val serverRepository: ServerRepository,
     ) : ViewModel() {
         data class State(
             val groups: List<GroupInfoDto> = emptyList(),
@@ -58,14 +60,19 @@ class SyncPlayViewModel
             }
         }
 
-        fun createGroup(name: String) {
-            val trimmedName = name.trim()
-            if (trimmedName.isEmpty() || _state.value.busy) return
+        fun createGroup() {
+            if (_state.value.busy) return
+            // Like the web client, the group name is generated from the current user's name
+            val name =
+                context.getString(
+                    R.string.syncplay_group_default_title,
+                    serverRepository.currentUser?.name.orEmpty(),
+                )
             busyJob?.cancel()
             busyJob =
                 viewModelScope.launchIO {
                     _state.update { it.copy(busy = true) }
-                    runCatching { syncPlayManager.createGroup(trimmedName) }
+                    runCatching { syncPlayManager.createGroup(name) }
                         .onFailure {
                             Timber.e(it, "Failed to create SyncPlay group")
                             showToast(context, context.getString(R.string.syncplay_error), Toast.LENGTH_SHORT)

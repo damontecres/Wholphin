@@ -1,6 +1,5 @@
 package com.github.damontecres.wholphin.ui.syncplay
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,36 +8,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import androidx.tv.material3.surfaceColorAtElevation
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.ui.components.CircularProgress
-import com.github.damontecres.wholphin.ui.components.EditTextBox
 import com.github.damontecres.wholphin.ui.components.TextButton
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import org.jellyfin.sdk.model.api.GroupInfoDto
@@ -55,8 +43,6 @@ fun SyncPlayPage(
     val state by viewModel.state.collectAsState()
     val groupInfo by viewModel.groupInfo.collectAsState()
     val groupState by viewModel.groupState.collectAsState()
-
-    var showCreateGroupDialog by remember { mutableStateOf(false) }
 
     val focusRequester = remember { FocusRequester() }
     val firstGroupFocusRequester = remember { FocusRequester() }
@@ -116,9 +102,15 @@ fun SyncPlayPage(
             item(key = "create_group") {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
                     TextButton(
-                        stringRes = R.string.syncplay_create_group,
-                        onClick = { showCreateGroupDialog = true },
-                    )
+                        onClick = { viewModel.createGroup() },
+                        enabled = !state.busy,
+                    ) {
+                        if (state.busy) {
+                            CircularProgress(Modifier.size(24.dp))
+                        } else {
+                            Text(text = stringResource(R.string.syncplay_create_group))
+                        }
+                    }
                 }
             }
         }
@@ -131,21 +123,6 @@ fun SyncPlayPage(
         LaunchedEffect(Unit) {
             firstGroupFocusRequester.tryRequestFocus()
         }
-    }
-
-    // Entering a group closes the create dialog & resets it so it can be re-opened later
-    LaunchedEffect(groupInfo) {
-        if (groupInfo != null) {
-            showCreateGroupDialog = false
-        }
-    }
-
-    if (showCreateGroupDialog && groupInfo == null) {
-        CreateGroupDialog(
-            busy = state.busy,
-            onCreate = viewModel::createGroup,
-            onDismiss = { showCreateGroupDialog = false },
-        )
     }
 }
 
@@ -197,92 +174,6 @@ private fun CurrentGroupContent(
                 enabled = !busy,
             ) {
                 Text(text = stringResource(R.string.syncplay_leave))
-            }
-        }
-    }
-}
-
-@Composable
-private fun CreateGroupDialog(
-    busy: Boolean,
-    onCreate: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        focusRequester.tryRequestFocus()
-    }
-
-    Dialog(
-        properties =
-            DialogProperties(
-                usePlatformDefaultWidth = false,
-            ),
-        onDismissRequest = onDismiss,
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier
-                    .padding(16.dp)
-                    .width(512.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp),
-                        shape = RoundedCornerShape(8.dp),
-                    ),
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier =
-                    Modifier
-                        .padding(16.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.syncplay_create_group),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-                EditTextBox(
-                    value = name,
-                    onValueChange = { name = it },
-                    keyboardOptions =
-                        KeyboardOptions(
-                            imeAction = ImeAction.Done,
-                        ),
-                    keyboardActions =
-                        KeyboardActions(
-                            onDone = {
-                                if (name.isNotBlank() && !busy) {
-                                    onCreate(name)
-                                }
-                            },
-                        ),
-                    placeholder = { Text(text = stringResource(R.string.syncplay_group_name)) },
-                    modifier =
-                        Modifier
-                            .focusRequester(focusRequester)
-                            .fillMaxWidth(),
-                )
-                Row(
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    TextButton(
-                        stringRes = R.string.cancel,
-                        onClick = onDismiss,
-                    )
-                    TextButton(
-                        onClick = { onCreate(name) },
-                        enabled = name.isNotBlank() && !busy,
-                    ) {
-                        if (busy) {
-                            CircularProgress(Modifier.size(24.dp))
-                        } else {
-                            Text(text = stringResource(R.string.syncplay_create_group))
-                        }
-                    }
-                }
             }
         }
     }
