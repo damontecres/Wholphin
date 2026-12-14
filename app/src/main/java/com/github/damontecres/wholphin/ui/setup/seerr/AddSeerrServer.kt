@@ -326,7 +326,7 @@ fun AddSeerrServerUsername(
 fun AddSeerrServerQuickConnect(
     initialUrl: String,
     onSubmit: (url: String) -> Unit,
-    onUseDifferentUser: () -> Unit,
+    onUseDifferentUser: (String?) -> Unit,
     username: String,
     status: LoadingState,
     modifier: Modifier = Modifier,
@@ -397,7 +397,7 @@ fun AddSeerrServerQuickConnect(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Button(
-                onClick = onUseDifferentUser,
+                onClick = { onUseDifferentUser.invoke(url) },
                 enabled =
                     error.isNullOrBlank() && url.isNotNullOrBlank() &&
                         status != LoadingState.Loading,

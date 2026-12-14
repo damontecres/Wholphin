@@ -31,6 +31,7 @@ import com.github.damontecres.wholphin.ui.components.DialogParams
 import com.github.damontecres.wholphin.ui.components.DialogPopup
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.ScrollableDialog
+import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.preferences.rememberSeerrDialogBody
 import com.github.damontecres.wholphin.util.LoadingState
 
@@ -165,6 +166,7 @@ fun AddSeerServerDialog(
     authMethod: SeerrAuthMethod? = null,
 ) {
     var authMethod by remember { mutableStateOf<SeerrAuthMethod?>(authMethod) }
+    var initialUrl by remember { mutableStateOf(initialUrl) }
     LaunchedEffect(status) {
         if (status is LoadingState.Success) {
             onDismissRequest.invoke()
@@ -215,7 +217,11 @@ fun AddSeerServerDialog(
                     onSubmit = { url ->
                         onSubmit.invoke(url, currentUsername ?: "", "", auth)
                     },
-                    onUseDifferentUser = { authMethod = SeerrAuthMethod.JELLYFIN },
+                    onUseDifferentUser = { newUrl ->
+                        if (newUrl.isNotNullOrBlank()) initialUrl = newUrl
+                        onResetStatus.invoke()
+                        authMethod = SeerrAuthMethod.JELLYFIN
+                    },
                     username = currentUsername ?: "",
                     status = status,
                     modifier = Modifier.widthIn(min = 320.dp),
