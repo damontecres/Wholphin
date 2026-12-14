@@ -1,6 +1,8 @@
 package com.github.damontecres.wholphin.ui
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -21,6 +23,7 @@ import com.github.damontecres.wholphin.services.SeerrState
 import com.github.damontecres.wholphin.services.ServerPluginApi
 import com.github.damontecres.wholphin.test.NoHiltTestActivity
 import com.github.damontecres.wholphin.test.addActivityToRobolectricRule
+import com.github.damontecres.wholphin.test.assertNotNull
 import com.github.damontecres.wholphin.test.testStringResource
 import com.github.damontecres.wholphin.test.user
 import com.github.damontecres.wholphin.ui.setup.seerr.AddSeerServerDialog
@@ -49,6 +52,7 @@ import org.jellyfin.sdk.api.operations.AuthenticationApi
 import org.jellyfin.sdk.model.UUID
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -70,6 +74,9 @@ class SeerrDialogTests {
     @Before
     fun setup() {
         WholphinDispatchers.configure(TestModule.testDispatcher)
+
+        coEvery { serverRepository.currentUserFlow } returns flow { user(UUID.randomUUID()) }
+        every { api.authenticationApi } returns authenticationApi
     }
 
     @After
@@ -77,6 +84,7 @@ class SeerrDialogTests {
         WholphinDispatchers.reset()
     }
 
+    // Compose targets
     private val labelUrl = composeTestRule.onNodeWithText(testStringResource(R.string.url))
     private val labelUsername = composeTestRule.onNodeWithText(testStringResource(R.string.username))
     private val labelPassword = composeTestRule.onNodeWithText(testStringResource(R.string.password))
@@ -88,6 +96,17 @@ class SeerrDialogTests {
     private val editTextApiKey = composeTestRule.onNodeWithTag("apikey")
 
     private val buttonSubmit = composeTestRule.onNodeWithText(testStringResource(R.string.submit))
+
+    private val textError = composeTestRule.onNodeWithTag("error_message")
+
+    // Mocks
+    val api: ApiClient = mockk()
+    val authenticationApi: AuthenticationApi = mockk()
+    val okHttpClient: OkHttpClient = mockk()
+    val seerrServerRepository: SeerrServerRepository = mockk()
+    val serverRepository: ServerRepository = mockk()
+    val serverPluginApi: ServerPluginApi = mockk()
+    val context: Context = ApplicationProvider.getApplicationContext()
 
     @Test
     fun `Basic submit url username password`() {
@@ -363,27 +382,14 @@ class SeerrDialogTests {
         assertEquals(SeerrAuthMethod.API_KEY, submitAuthMethod)
     }
 
-    @Test
-    fun `Test SeerrDialog`() {
+    private fun testSeerrDialogUsernamePassword(expectedAuthMethod: SeerrAuthMethod) {
         val seerrState =
             SeerrState(
                 connection = SeerrConnectionStatus.NotConfigured,
                 pluginProvided = false,
             )
-        val api: ApiClient = mockk()
-        val okHttpClient: OkHttpClient = mockk()
-        val seerrServerRepository: SeerrServerRepository = mockk()
-        val serverRepository: ServerRepository = mockk()
-        val serverPluginApi: ServerPluginApi = mockk()
-        val context: Context = ApplicationProvider.getApplicationContext()
-
-        coEvery { serverRepository.currentUserFlow } returns flow { user(UUID.randomUUID()) }
         coEvery { serverRepository.serverPluginInstalled } returns MutableStateFlow(false)
-
-        val authenticationApi: AuthenticationApi = mockk()
-        every { api.authenticationApi } returns authenticationApi
         coEvery { authenticationApi.getQuickConnectEnabled() } returns successResponse(false)
-
         coEvery {
             seerrServerRepository.testConnection(any(), any(), any(), any())
         } coAnswers { LoadingState.Success }
@@ -432,7 +438,17 @@ class SeerrDialogTests {
         composeTestRule.onNodeWithText(testStringResource(R.string.seerr_jellyfin_user)).assertIsDisplayed()
         composeTestRule.onNodeWithText(testStringResource(R.string.seerr_local_user)).assertIsDisplayed()
 
-        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_jellyfin_user)).requestFocus().performClickEnter()
+        val target =
+            when (expectedAuthMethod) {
+                SeerrAuthMethod.LOCAL -> R.string.seerr_local_user
+
+                SeerrAuthMethod.JELLYFIN -> R.string.seerr_jellyfin_user
+
+                SeerrAuthMethod.API_KEY,
+                SeerrAuthMethod.QUICK_CONNECT,
+                -> throw IllegalArgumentException("Cannot use $expectedAuthMethod")
+            }
+        composeTestRule.onNodeWithText(testStringResource(target)).requestFocus().performClickEnter()
 
         // Enter credentials & submit
         labelUrl.assertIsDisplayed()
@@ -453,15 +469,272 @@ class SeerrDialogTests {
         assertEquals("http://localhost/", url.captured)
         assertEquals("username123", username.captured)
         assertEquals("password123", password.captured)
-        assertEquals(SeerrAuthMethod.JELLYFIN, authMethod.captured)
+        assertEquals(expectedAuthMethod, authMethod.captured)
 
         coVerify(exactly = 1) {
             // createUrls for 'localhost' should create 4 options, but break after success for the first
-            seerrServerRepository.testConnection(SeerrAuthMethod.JELLYFIN, any(), "username123", "password123")
+            seerrServerRepository.testConnection(expectedAuthMethod, any(), "username123", "password123")
         }
         coVerify(
             exactly = 1,
-        ) { seerrServerRepository.addAndChangeServer(any(), SeerrAuthMethod.JELLYFIN, "username123", "password123") }
+        ) { seerrServerRepository.addAndChangeServer(any(), expectedAuthMethod, "username123", "password123") }
+        coVerify(exactly = 0) { seerrServerRepository.addAndChangeServer(any(), any()) }
+    }
+
+    @Test
+    fun `Test SeerrDialog with jellyfin user`() {
+        testSeerrDialogUsernamePassword(SeerrAuthMethod.JELLYFIN)
+    }
+
+    @Test
+    fun `Test SeerrDialog with local user`() {
+        testSeerrDialogUsernamePassword(SeerrAuthMethod.LOCAL)
+    }
+
+    @Test
+    fun `Test SeerrDialog with API key`() {
+        val seerrState =
+            SeerrState(
+                connection = SeerrConnectionStatus.NotConfigured,
+                pluginProvided = false,
+            )
+        coEvery { serverRepository.serverPluginInstalled } returns MutableStateFlow(false)
+        coEvery { authenticationApi.getQuickConnectEnabled() } returns successResponse(false)
+        coEvery {
+            seerrServerRepository.testConnection(any(), any(), any(), any())
+        } coAnswers { LoadingState.Success }
+
+        val url = slot<String>()
+        val apiKey = slot<String>()
+        coEvery {
+            seerrServerRepository.addAndChangeServer(
+                url = capture(url),
+                apiKey = capture(apiKey),
+            )
+        } just Runs
+
+        switchSeerrViewModel =
+            SwitchSeerrViewModel(
+                context = context,
+                api = api,
+                okHttpClient = okHttpClient,
+                seerrServerRepository = seerrServerRepository,
+                serverRepository = serverRepository,
+                serverPluginApi = serverPluginApi,
+            )
+        TestModule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(LoadingState.Success, switchSeerrViewModel.state.value.loading)
+
+        composeTestRule.setContent {
+            WholphinTheme {
+                SeerrDialog(
+                    seerrDialogMode = SeerrDialogMode.Add,
+                    seerrConnection = seerrState,
+                    onDismissRequest = {},
+                    seerrVm = switchSeerrViewModel,
+                )
+            }
+        }
+
+        TestModule.testDispatcher.scheduler.advanceUntilIdle()
+
+        // Pick auth method
+        composeTestRule.onNodeWithText(testStringResource(R.string.api_key)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_jellyfin_user)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_local_user)).assertIsDisplayed()
+
+        composeTestRule.onNodeWithText(testStringResource(R.string.api_key)).requestFocus().performClickEnter()
+
+        // Enter credentials & submit
+        labelUrl.assertIsDisplayed()
+        labelUsername.assertIsNotDisplayed()
+        labelPassword.assertIsNotDisplayed()
+        labelApiKey.assertIsDisplayed()
+
+        buttonSubmit.assertIsDisplayed()
+        buttonSubmit.assertIsNotEnabled()
+
+        editTextUrl.performTextInput("localhost")
+        editTextApiKey.performTextInput("apikey123")
+
+        buttonSubmit.requestFocus().performClickEnter()
+        TestModule.testDispatcher.scheduler.advanceUntilIdle()
+
+        // URL will be changed
+        assertEquals("http://localhost/", url.captured)
+        assertEquals("apikey123", apiKey.captured)
+
+        coVerify(exactly = 1) {
+            // createUrls for 'localhost' should create 4 options, but break after success for the first
+            seerrServerRepository.testConnection(SeerrAuthMethod.API_KEY, any(), null, "apikey123")
+        }
+        coVerify(exactly = 1) { seerrServerRepository.addAndChangeServer(url = any(), apiKey = any()) }
+        coVerify(exactly = 0) { seerrServerRepository.addAndChangeServer(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `Test SeerrDialog with quick connect enabled`() {
+        val seerrState =
+            SeerrState(
+                connection = SeerrConnectionStatus.NotConfigured,
+                pluginProvided = false,
+            )
+        coEvery { serverRepository.serverPluginInstalled } returns MutableStateFlow(false)
+        coEvery { authenticationApi.getQuickConnectEnabled() } returns successResponse(true)
+        coEvery {
+            seerrServerRepository.testConnection(any(), any(), any(), any())
+        } coAnswers { LoadingState.Success }
+
+        val url = slot<String>()
+        val username = slot<String?>()
+        val password = slot<String?>()
+        val authMethod = slot<SeerrAuthMethod>()
+        coEvery {
+            seerrServerRepository.addAndChangeServer(
+                url = capture(url),
+                authMethod = capture(authMethod),
+                username = captureNullable(username),
+                password = captureNullable(password),
+            )
+        } just Runs
+
+        switchSeerrViewModel =
+            SwitchSeerrViewModel(
+                context = context,
+                api = api,
+                okHttpClient = okHttpClient,
+                seerrServerRepository = seerrServerRepository,
+                serverRepository = serverRepository,
+                serverPluginApi = serverPluginApi,
+            )
+        TestModule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(LoadingState.Success, switchSeerrViewModel.state.value.loading)
+
+        composeTestRule.setContent {
+            WholphinTheme {
+                SeerrDialog(
+                    seerrDialogMode = SeerrDialogMode.Add,
+                    seerrConnection = seerrState,
+                    onDismissRequest = {},
+                    seerrVm = switchSeerrViewModel,
+                )
+            }
+        }
+
+        TestModule.testDispatcher.scheduler.advanceUntilIdle()
+
+        // Pick auth method
+        composeTestRule.onNodeWithText(testStringResource(R.string.api_key)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_jellyfin_user)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_local_user)).assertIsDisplayed()
+
+        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_jellyfin_user)).requestFocus().performClickEnter()
+
+        // Enter credentials & submit
+        labelUrl.assertIsDisplayed()
+        labelUsername.assertIsNotDisplayed()
+        labelPassword.assertIsNotDisplayed()
+        labelApiKey.assertIsNotDisplayed()
+
+        val submitButton = composeTestRule.onNodeWithText(testStringResource(R.string.quick_connect))
+        submitButton.assertIsDisplayed()
+        submitButton.assertIsNotEnabled()
+
+        editTextUrl.performTextInput("localhost")
+
+        submitButton.assertIsEnabled()
+        submitButton.requestFocus().performClickEnter()
+        TestModule.testDispatcher.scheduler.advanceUntilIdle()
+
+        // URL will be changed
+        assertEquals("http://localhost/", url.captured)
+        assertTrue(username.isNull)
+        assertTrue(password.isNull)
+        assertEquals(SeerrAuthMethod.QUICK_CONNECT, authMethod.captured)
+
+        coVerify(exactly = 1) {
+            // createUrls for 'localhost' should create 4 options, but break after success for the first
+            seerrServerRepository.testConnection(SeerrAuthMethod.QUICK_CONNECT, any(), any(), any())
+        }
+        coVerify(exactly = 0) { seerrServerRepository.addAndChangeServer(url = any(), apiKey = any()) }
+        coVerify(exactly = 1) { seerrServerRepository.addAndChangeServer(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `Test SeerrDialog with server error`() {
+        val seerrState =
+            SeerrState(
+                connection = SeerrConnectionStatus.NotConfigured,
+                pluginProvided = false,
+            )
+        val errorMessage = "An error occurred!"
+        coEvery { serverRepository.serverPluginInstalled } returns MutableStateFlow(false)
+        coEvery { authenticationApi.getQuickConnectEnabled() } returns successResponse(false)
+        coEvery {
+            seerrServerRepository.testConnection(any(), any(), any(), any())
+        } throws Exception(errorMessage)
+
+        switchSeerrViewModel =
+            SwitchSeerrViewModel(
+                context = context,
+                api = api,
+                okHttpClient = okHttpClient,
+                seerrServerRepository = seerrServerRepository,
+                serverRepository = serverRepository,
+                serverPluginApi = serverPluginApi,
+            )
+        TestModule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(LoadingState.Success, switchSeerrViewModel.state.value.loading)
+
+        composeTestRule.setContent {
+            WholphinTheme {
+                SeerrDialog(
+                    seerrDialogMode = SeerrDialogMode.Add,
+                    seerrConnection = seerrState,
+                    onDismissRequest = {},
+                    seerrVm = switchSeerrViewModel,
+                )
+            }
+        }
+
+        TestModule.testDispatcher.scheduler.advanceUntilIdle()
+
+        // Pick auth method
+        composeTestRule.onNodeWithText(testStringResource(R.string.api_key)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_jellyfin_user)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_local_user)).assertIsDisplayed()
+
+        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_jellyfin_user)).requestFocus().performClickEnter()
+
+        // Enter credentials & submit
+        labelUrl.assertIsDisplayed()
+        labelUsername.assertIsDisplayed()
+        labelPassword.assertIsDisplayed()
+        textError.assertIsNotDisplayed()
+
+        buttonSubmit.assertIsDisplayed()
+        buttonSubmit.assertIsNotEnabled()
+
+        editTextUrl.performTextInput("localhost")
+        editTextUsername.performTextInput("username123")
+        editTextPassword.performTextInput("password123")
+
+        buttonSubmit.requestFocus().performClickEnter()
+        TestModule.testDispatcher.scheduler.advanceUntilIdle()
+
+        textError.assertIsDisplayed()
+        val errorText = textError.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+        assertNotNull(errorText)
+        assertTrue(errorText.toString().contains(errorMessage))
+
+        coVerify(exactly = 4) {
+            // createUrls for 'localhost' should create 4 options
+            seerrServerRepository.testConnection(SeerrAuthMethod.JELLYFIN, any(), "username123", "password123")
+        }
+        coVerify(exactly = 0) { seerrServerRepository.addAndChangeServer(any(), any(), any(), any()) }
         coVerify(exactly = 0) { seerrServerRepository.addAndChangeServer(any(), any()) }
     }
 }

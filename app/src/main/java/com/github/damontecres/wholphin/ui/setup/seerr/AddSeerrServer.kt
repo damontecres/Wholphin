@@ -4,7 +4,6 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -144,13 +143,9 @@ fun AddSeerrServerApiKey(
                 modifier = Modifier.focusRequester(passwordFocusRequester).testTag("apikey"),
             )
         }
-        error?.let {
-            Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.titleLarge,
-            )
-        }
+
+        MaybeError(error)
+
         TextButton(
             stringRes = R.string.submit,
             onClick = { onSubmit.invoke(url, apiKey) },
@@ -304,13 +299,9 @@ fun AddSeerrServerUsername(
                 modifier = Modifier.focusRequester(passwordFocusRequester).testTag("password"),
             )
         }
-        error?.let {
-            Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.titleLarge,
-            )
-        }
+
+        MaybeError(error)
+
         Button(
             onClick = { onSubmit.invoke(url, username, password) },
             enabled =
@@ -398,13 +389,8 @@ fun AddSeerrServerQuickConnect(
             )
         }
 
-        error?.let {
-            Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.titleLarge,
-            )
-        }
+        MaybeError(error)
+
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -437,6 +423,21 @@ fun AddSeerrServerQuickConnect(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MaybeError(
+    errorMessage: String?,
+    modifier: Modifier = Modifier,
+) {
+    errorMessage?.let {
+        Text(
+            text = it,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = modifier.testTag("error_message"),
+        )
     }
 }
 

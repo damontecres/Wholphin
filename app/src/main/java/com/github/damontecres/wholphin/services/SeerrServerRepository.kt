@@ -18,7 +18,6 @@ import com.github.damontecres.wholphin.data.model.hasPermission
 import com.github.damontecres.wholphin.services.hilt.StandardOkHttpClient
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.setup.seerr.createSeerrApiUrl
-import com.github.damontecres.wholphin.util.LoadingState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -184,7 +183,7 @@ class SeerrServerRepository
             url: String,
             username: String?,
             passwordOrApiKey: String,
-        ): LoadingState {
+        ) {
             val apiKey = passwordOrApiKey.takeIf { authMethod == SeerrAuthMethod.API_KEY }
             val api =
                 SeerrApiClient(
@@ -197,7 +196,6 @@ class SeerrServerRepository
                         .build(),
                 )
             seerrLogin(api, authMethod, username, passwordOrApiKey)
-            return LoadingState.Success
         }
 
         suspend fun removeServerForCurrentUser(): Boolean {
