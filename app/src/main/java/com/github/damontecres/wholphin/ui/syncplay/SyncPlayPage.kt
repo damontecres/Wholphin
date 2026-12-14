@@ -3,7 +3,6 @@ package com.github.damontecres.wholphin.ui.syncplay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -94,7 +93,7 @@ fun SyncPlayPage(
                         group = group,
                         busy = state.busy,
                         onJoin = { viewModel.joinGroup(group.groupId) },
-                        joinButtonFocusRequester = if (index == 0) firstGroupFocusRequester else null,
+                        focusRequester = if (index == 0) firstGroupFocusRequester else null,
                     )
                 }
             }
@@ -117,8 +116,8 @@ fun SyncPlayPage(
     }
 
     // The initial focus request above fires while the group list is still loading, so focus
-    // lands on the create group button. Once the groups have loaded, move it to the join
-    // button of the first group instead (also re-focuses after leaving a group on this page)
+    // lands on the create group button. Once the groups have loaded, move it to the row of
+    // the first group instead (also re-focuses after leaving a group on this page)
     if (groupInfo == null && state.groups.isNotEmpty()) {
         LaunchedEffect(Unit) {
             firstGroupFocusRequester.tryRequestFocus()
@@ -141,16 +140,16 @@ private fun CurrentGroupContent(
             text = stringResource(R.string.syncplay_current_group),
             style = MaterialTheme.typography.titleMedium,
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+        ListItem(
+            enabled = !busy,
+            selected = false,
+            headlineContent = {
                 Text(
                     text = group.groupName,
                     style = MaterialTheme.typography.titleLarge,
                 )
+            },
+            supportingContent = {
                 Text(
                     text =
                         stringResource(group.stateStringRes()) +
@@ -168,14 +167,15 @@ private fun CurrentGroupContent(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-            }
-            TextButton(
-                onClick = onLeave,
-                enabled = !busy,
-            ) {
-                Text(text = stringResource(R.string.syncplay_leave))
-            }
-        }
+            },
+            trailingContent = {
+                Text(
+                    text = stringResource(R.string.syncplay_leave),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            onClick = onLeave,
+        )
     }
 }
 
@@ -184,11 +184,12 @@ private fun GroupRow(
     group: GroupInfoDto,
     busy: Boolean,
     onJoin: () -> Unit,
-    joinButtonFocusRequester: FocusRequester? = null,
+    focusRequester: FocusRequester? = null,
 ) {
     ListItem(
-        enabled = true,
+        enabled = !busy,
         selected = false,
+        modifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
         headlineContent = {
             Text(
                 text = group.groupName,
@@ -207,13 +208,10 @@ private fun GroupRow(
             )
         },
         trailingContent = {
-            TextButton(
-                onClick = onJoin,
-                enabled = !busy,
-                modifier = joinButtonFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
-            ) {
-                Text(text = stringResource(R.string.syncplay_join))
-            }
+            Text(
+                text = stringResource(R.string.syncplay_join),
+                style = MaterialTheme.typography.bodyMedium,
+            )
         },
         onClick = onJoin,
     )
