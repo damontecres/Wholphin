@@ -903,6 +903,7 @@
         <item>@string/dpad_seek_mode_none_summary</item>
     </string-array>
 
+    <string name="blocklist_verb">Blocklist</string>
     <string name="blocklisted">Blocklisted</string>
     <string name="unavailable">Unavailable</string>
     <string name="subtitle_mode">Subtitle mode</string>

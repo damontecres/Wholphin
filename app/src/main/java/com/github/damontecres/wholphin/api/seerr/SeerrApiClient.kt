@@ -44,7 +44,7 @@ class SeerrApiClient(
         }
 
     val authApi by create(::AuthApi)
-    val blacklistApi by create(::BlacklistApi)
+    val blocklistApi by create(::BlocklistApi)
     val collectionApi by create(::CollectionApi)
     val issueApi by create(::IssueApi)
     val mediaApi by create(::MediaApi)
