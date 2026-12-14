@@ -4,13 +4,16 @@ import android.content.Context
 import android.widget.Toast
 import androidx.datastore.core.DataStore
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.WholphinApplication
 import com.github.damontecres.wholphin.data.CurrentUser
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.ExperimentalPreferences
 import com.github.damontecres.wholphin.preferences.update
+import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.test.movie
+import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.successQueryResult
 import com.github.damontecres.wholphin.ui.successResponse
 import com.github.damontecres.wholphin.util.WholphinDispatchers
@@ -88,6 +91,7 @@ class SyncPlayManagerTest {
     private val mockLibraryApi = mockk<LibraryApi>()
     private val mockDataStore = mockk<DataStore<AppPreferences>>(relaxed = true)
     private val mockServerRepository = mockk<ServerRepository>(relaxed = true)
+    private val mockNavigationManager = mockk<NavigationManager>(relaxed = true)
     private val mockController = mockk<SyncPlayPlayerController>(relaxed = true)
     private var mockControllerIsPlaying = true
 
@@ -121,13 +125,14 @@ class SyncPlayManagerTest {
     private fun playQueueUpdate(
         reason: PlayQueueUpdateReason = PlayQueueUpdateReason.NEW_PLAYLIST,
         lastUpdate: Long = System.currentTimeMillis(),
+        startPositionTicks: Long = 0L,
     ): PlayQueueUpdate =
         PlayQueueUpdate(
             reason = reason,
             lastUpdate = lastUpdate.toDateTime(),
             playlist = listOf(SyncPlayQueueItem(itemId, playlistItemId)),
             playingItemIndex = 0,
-            startPositionTicks = 0L,
+            startPositionTicks = startPositionTicks,
             isPlaying = true,
             shuffleMode = GroupShuffleMode.SORTED,
             repeatMode = GroupRepeatMode.REPEAT_NONE,
@@ -140,7 +145,14 @@ class SyncPlayManagerTest {
      * Creates the manager and waits for its websocket subscriptions to start
      */
     private fun TestScope.createManager(): SyncPlayManager {
-        val manager = SyncPlayManager(mockContext, mockApi, mockDataStore, mockServerRepository)
+        val manager =
+            SyncPlayManager(
+                mockContext,
+                mockApi,
+                mockDataStore,
+                mockServerRepository,
+                mockNavigationManager,
+            )
         testScheduler.runCurrent()
         return manager
     }
@@ -182,12 +194,13 @@ class SyncPlayManagerTest {
         manager: SyncPlayManager,
         reason: PlayQueueUpdateReason = PlayQueueUpdateReason.NEW_PLAYLIST,
         lastUpdate: Long = System.currentTimeMillis(),
+        startPositionTicks: Long = 0L,
     ) {
         groupUpdateFlow.emit(
             groupMessage(
                 SyncPlayPlayQueueUpdate(
                     groupId = groupId,
-                    data = playQueueUpdate(reason, lastUpdate),
+                    data = playQueueUpdate(reason, lastUpdate, startPositionTicks),
                 )
             )
         )
@@ -239,6 +252,15 @@ class SyncPlayManagerTest {
 
     @Before
     fun setUp() {
+        // BaseItem's constructor formats the item's runtime through the application's
+        // resources, so it needs an application instance (lateinit in production). The
+        // lateinit backing field is a static on the class itself
+        val instanceField = WholphinApplication::class.java.getDeclaredField("instance")
+        instanceField.isAccessible = true
+        if (instanceField.get(null) == null) {
+            instanceField.set(null, mockk<WholphinApplication>(relaxed = true))
+        }
+
         WholphinDispatchers.configure(testDispatcher)
         Dispatchers.setMain(testDispatcher)
 
@@ -399,8 +421,128 @@ class SyncPlayManagerTest {
             coVerify(exactly = 1) {
                 mockController.updateSyncPlayQueue(listOf(BaseItem(movieDto)), 0)
             }
-            coVerify(exactly = 1) { mockController.playPlaylistItemAt(0, match { it in 0L..5_000L }) }
+            // The start position is the one the server sent, as-is
+            coVerify(exactly = 1) { mockController.playPlaylistItemAt(0, 0L) }
             Assert.assertEquals(listOf(BaseItem(movieDto)), manager.queueItems.value)
+        }
+
+    @Test
+    fun `New queue update without a controller opens playback for a late joiner`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+
+            // The server sends the group's queue to a session joining a group with media.
+            // The server already advances the position by the time elapsed since the
+            // group's last activity, and the update's lastUpdate is the last *playlist*
+            // change, which can be arbitrarily old (the group's media may have sat idle
+            // for hours). So the start position must be the sent position as-is, not
+            // advanced by now - lastUpdate (which would overshoot the item's end)
+            val joinPositionMs = 3_167_657L
+            setQueue(
+                manager,
+                lastUpdate = System.currentTimeMillis() - 9L * 60 * 60 * 1_000,
+                startPositionTicks = joinPositionMs.millisToTicks(),
+            )
+
+            verify(exactly = 1) {
+                mockNavigationManager.navigateTo(
+                    match {
+                        it is Destination.Playback &&
+                            it.itemId == itemId &&
+                            it.positionMs == joinPositionMs
+                    }
+                )
+            }
+            Assert.assertEquals(listOf(BaseItem(movieDto)), manager.queueItems.value)
+        }
+
+    @Test
+    fun `Late joiner start position is clamped to the item's runtime`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+
+            // A movie that is 10 minutes long
+            val runtimeMs = 10L * 60 * 1_000
+            val runtimeDto = movie(id = itemId, name = "Test Movie").copy(
+                runTimeTicks = runtimeMs.millisToTicks(),
+            )
+            coEvery { mockLibraryApi.getItems(ids = any(), fields = any()) } returns
+                successQueryResult(listOf(runtimeDto))
+
+            // The group's position is beyond the item's end (it was frozen there)
+            setQueue(
+                manager,
+                lastUpdate = System.currentTimeMillis() - 9L * 60 * 60 * 1_000,
+                startPositionTicks = (runtimeMs * 2).millisToTicks(),
+            )
+
+            // Clamped to just before the end so playback never starts beyond it
+            verify(exactly = 1) {
+                mockNavigationManager.navigateTo(
+                    match {
+                        it is Destination.Playback &&
+                            it.itemId == itemId &&
+                            it.positionMs == runtimeMs - 1_000L
+                    }
+                )
+            }
+        }
+
+    @Test
+    fun `Late joiner playback follows the group queue instead of replacing it`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            // The group's current position; the update's lastUpdate is the last playlist
+            // change and can be arbitrarily old, so it must not advance the start position
+            val joinPositionMs = 3_167_657L
+            setQueue(
+                manager,
+                lastUpdate = System.currentTimeMillis() - 9L * 60 * 60 * 1_000,
+                startPositionTicks = joinPositionMs.millisToTicks(),
+            )
+
+            // The playback page opened for the join attaches its controller and starts the
+            // group's item from the group's position, not the local start position
+            manager.attachController(mockController)
+            manager.startLocalPlayback(listOf(itemId), 0, 123_456_789L)
+            testScheduler.runCurrent()
+
+            coVerify(exactly = 0) { mockSyncPlayApi.syncPlaySetNewQueue(any()) }
+            coVerify(exactly = 1) {
+                mockController.updateSyncPlayQueue(listOf(BaseItem(movieDto)), 0)
+            }
+            coVerify(exactly = 1) { mockController.playPlaylistItemAt(0, joinPositionMs) }
+        }
+
+    @Test
+    fun `Late joiner starting a different item sets the new queue`() =
+        runManagerTest { manager ->
+            joinTestGroup(manager)
+            setQueue(manager)
+            manager.attachController(mockController)
+            val otherItemId = UUID.randomUUID()
+
+            manager.startLocalPlayback(listOf(otherItemId), 0, 0L)
+            testScheduler.runCurrent()
+
+            coVerify(exactly = 1) {
+                mockSyncPlayApi.syncPlaySetNewQueue(
+                    PlayRequestDto(
+                        playingQueue = listOf(otherItemId),
+                        playingItemPosition = 0,
+                        startPositionTicks = 0L,
+                    )
+                )
+            }
+            coVerify(exactly = 0) { mockController.playPlaylistItemAt(any(), any()) }
+        }
+
+    @Test
+    fun `Queue update outside a group does not open playback`() =
+        runManagerTest { manager ->
+            setQueue(manager)
+
+            verify(exactly = 0) { mockNavigationManager.navigateTo(any()) }
         }
 
     @Test
@@ -409,11 +551,14 @@ class SyncPlayManagerTest {
             joinTestGroup(manager)
             manager.attachController(mockController)
 
-            // Start with a new playlist from 10 seconds in the past
-            setQueue(manager, lastUpdate = System.currentTimeMillis() - 10_000)
-            coVerify(exactly = 1) {
-                mockController.playPlaylistItemAt(0, match { it in 9_000L..12_000L })
-            }
+            // A new playlist's start position is the one the server sent, as-is, even
+            // if the update's lastUpdate (the last playlist change) is in the past
+            setQueue(
+                manager,
+                lastUpdate = System.currentTimeMillis() - 10_000,
+                startPositionTicks = 30_000L.millisToTicks(),
+            )
+            coVerify(exactly = 1) { mockController.playPlaylistItemAt(0, 30_000L) }
 
             setQueue(
                 manager,

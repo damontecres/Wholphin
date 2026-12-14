@@ -7,6 +7,8 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.preferences.AppPreferences
+import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -85,6 +87,7 @@ class SyncPlayManager
         private val api: ApiClient,
         private val preferencesDataStore: DataStore<AppPreferences>,
         private val serverRepository: ServerRepository,
+        private val navigationManager: NavigationManager,
     ) {
         companion object {
             // Sync tuning (web client defaults)
@@ -140,6 +143,11 @@ class SyncPlayManager
             // command's position model is stale (the command was lost and the client resumed
             // later on its own)
             private const val RESUME_ANCHOR_TOLERANCE_MS = 1_000L
+
+            // How far before an item's end a client may start playback. A late joiner whose
+            // group's position was frozen at (or beyond) the item's end would otherwise start
+            // on the very last frame, from which the player immediately reports end of media
+            private const val QUEUE_START_MARGIN_MS = 1_000L
 
             /**
              * SyncPlay requires Jellyfin 12
@@ -246,6 +254,12 @@ class SyncPlayManager
         // Remote time of the last applied play queue update
         @Volatile
         private var lastQueueUpdateTime: Long? = null
+
+        // Id of the item the manager opened the playback page for when joining a group that
+        // already has media. Consumed by [startLocalPlayback] so the join follows the group's
+        // existing queue instead of replacing it. Null when no such navigation is pending
+        @Volatile
+        private var joinPlaybackItem: UUID? = null
 
         // Waiting for the new item's playback to start (ready handshake)
         @Volatile
@@ -597,6 +611,7 @@ class SyncPlayManager
             queuedCommand = null
             lastCommand = null
             lastQueueUpdateTime = null
+            joinPlaybackItem = null
             followingGroupPlayback = true
             groupStateChangeAt = 0L
             positionAtGroupStateChange = 0L
@@ -629,6 +644,7 @@ class SyncPlayManager
             queuedCommand = null
             lastCommand = null
             lastQueueUpdateTime = null
+            joinPlaybackItem = null
             awaitingInitialReady = false
             readySent = false
             seekPending = false
@@ -700,8 +716,10 @@ class SyncPlayManager
         // region Player controller
 
         /**
-         * Attaches the given player controller. If there is an active group with a play queue, the
-         * queue is loaded into the player.
+         * Attaches the given player controller as the group's player. If in a group, re-enters the
+         * ready handshake: the server may be waiting for this client's state (e.g. the client was
+         * detached while the group was waiting). Group-driven playback itself starts from the
+         * group's queue update or when local playback is started ([startLocalPlayback]).
          */
         fun attachController(controller: SyncPlayPlayerController) {
             this.controller = controller
@@ -976,6 +994,10 @@ class SyncPlayManager
          * Called by the player when the user starts new playback while in a group. Shares the local
          * playlist as the group's queue; all clients (including this one) start playback when the
          * [PlayQueueUpdateReason.NEW_PLAYLIST] update is received.
+         *
+         * When this playback was opened by the manager to join a group that already has media (see
+         * [processPlayQueueUpdate]), the group's existing queue is followed instead of being
+         * replaced by the local playlist.
          */
         fun startLocalPlayback(
             itemIds: List<UUID>,
@@ -985,6 +1007,20 @@ class SyncPlayManager
             if (!inGroup) return
             selfHealSuppressedAt = System.currentTimeMillis()
             followingGroupPlayback = true
+            // A join navigation is pending for the item this playback is starting: start from
+            // the group's existing queue instead of replacing it with the local playlist
+            val joinItem = joinPlaybackItem
+            if (joinItem != null && itemIds.getOrNull(startIndex) == joinItem) {
+                joinPlaybackItem = null
+                scope.launch {
+                    val controller = controller
+                    val update = _playQueueUpdate.value
+                    if (controller != null && update != null) {
+                        startPlayback(controller, update, lastQueueUpdateTime)
+                    }
+                }
+                return
+            }
             scope.launch {
                 runCatching {
                     api.syncPlayApi.syncPlaySetNewQueue(
@@ -1454,6 +1490,26 @@ class SyncPlayManager
             return (positionTicks.ticksToMillis() + (remoteNow - whenMillis)).coerceAtLeast(0)
         }
 
+        /**
+         * Computes the start position (in local milliseconds) for a play queue position.
+         *
+         * The server already advances the position by the time elapsed since the group's last
+         * activity before sending a play queue update, and the update's lastUpdate refers to
+         * the last *playlist* change, which can be arbitrarily old for an idle group (a
+         * session that joins a group whose media has sat paused for hours). Advancing the
+         * position by now - lastUpdate on top of that would overshoot the item's end, so the
+         * position is used as-is. It is clamped to the item's runtime so playback never
+         * starts beyond the item's end
+         */
+        private fun queueStartPositionMs(
+            startPositionTicks: Long,
+            item: BaseItem?,
+        ): Long {
+            val positionMs = startPositionTicks.ticksToMillis().coerceAtLeast(0)
+            val runtimeMs = item?.data?.runTimeTicks?.ticksToMillis() ?: return positionMs
+            return positionMs.coerceAtMost(maxOf(0L, runtimeMs - QUEUE_START_MARGIN_MS))
+        }
+
         // endregion
 
         // region Play queue processing
@@ -1499,7 +1555,33 @@ class SyncPlayManager
             _queueItems.value = items.map { BaseItem(it) }
 
             val controller = controller
-            if (controller == null || !followingGroupPlayback) return
+            if (controller == null) {
+                // No local player is attached. The server sends the group's queue to a session
+                // that joins a group which already has media, so this is a late joiner: open
+                // the playback page with the group's current item. When the player attaches and
+                // [startLocalPlayback] runs, playback starts from the group's queue (following
+                // it instead of replacing it) and the ready handshake pulls the group out of
+                // its waiting state
+                if (inGroup && update.reason == PlayQueueUpdateReason.NEW_PLAYLIST) {
+                    val item = _queueItems.value.getOrNull(update.playingItemIndex)
+                    if (item != null) {
+                        val startPositionMs = queueStartPositionMs(update.startPositionTicks, item)
+                        Timber.i(
+                            "Joining SyncPlay group with existing media, opening playback of %s at %d ms",
+                            item.id,
+                            startPositionMs,
+                        )
+                        joinPlaybackItem = item.id
+                        scope.launch {
+                            navigationManager.navigateTo(
+                                Destination.Playback(itemId = item.id, positionMs = startPositionMs)
+                            )
+                        }
+                    }
+                }
+                return
+            }
+            if (!followingGroupPlayback) return
 
             when (update.reason) {
                 PlayQueueUpdateReason.NEW_PLAYLIST -> {
@@ -1553,7 +1635,10 @@ class SyncPlayManager
                     // Prefer the last playback command, it's more recent
                     estimateCurrentMillis(command.positionTicks ?: 0, command.`when`.toEpochMillis())
                 } else {
-                    estimateCurrentMillis(update.startPositionTicks, update.lastUpdate.toEpochMillis())
+                    queueStartPositionMs(
+                        update.startPositionTicks,
+                        _queueItems.value.getOrNull(update.playingItemIndex),
+                    )
                 }
             playItem(controller, update.playingItemIndex, startPositionMs)
         }
