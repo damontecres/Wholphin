@@ -991,6 +991,26 @@
     <string name="managed_by_server">Managed by server</string>
     <string name="error">Error</string>
     <string name="dolby_vision_invalid">Invalid Dolby Vision</string>
+    <string name="live_tv_dpad_zap_mode">D-pad channel switching</string>
+    <string name="live_tv_dpad_zap_up_down">Up / Down</string>
+    <string-array name="live_tv_dpad_zap_options">
+        <item>@string/live_tv_dpad_zap_up_down</item>
+        <item>@string/disabled</item>
+    </string-array>
+    <string name="live_tv_zap_delay">Channel switch delay</string>
+    <string-array name="live_tv_zap_delay_options">
+        <item>0.5 seconds</item>
+        <item>1 second</item>
+        <item>1.5 seconds</item>
+        <item>2 seconds (recommended for slower devices)</item>
+    </string-array>
+    <string name="live_tv_tune_error">Error tuning channel: %1$s</string>
+    <string name="live_tv_tuning">Tuning…</string>
+    <string name="live_tv_channels">Channels</string>
+    <string name="live_tv_next">Next</string>
+    <string name="live_tv_now">Now</string>
+    <string name="live_tv_previous_channel">Previous channel</string>
+    <string name="live_tv_next_channel">Next channel</string>
     <string name="watch_indicator">Watched indicator</string>
     <string-array name="watch_indicator_types">
         <item>@string/movies_title</item>

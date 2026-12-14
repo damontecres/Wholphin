@@ -16,6 +16,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -72,8 +73,10 @@ import androidx.tv.material3.surfaceColorAtElevation
 import com.github.damontecres.wholphin.mpv.MpvPlayer
 import com.github.damontecres.wholphin.preferences.AssPlaybackMode
 import com.github.damontecres.wholphin.preferences.DpadSeekMode
+import com.github.damontecres.wholphin.preferences.LiveTvDpadZapMode
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.UserPreferences
+import com.github.damontecres.wholphin.preferences.effectiveZapDelayMs
 import com.github.damontecres.wholphin.preferences.skipBackOnResume
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.AspectRatios
@@ -83,6 +86,8 @@ import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.playback.overlay.DpadSeekOverlay
+import com.github.damontecres.wholphin.ui.playback.overlay.LiveTvChannelBanner
+import com.github.damontecres.wholphin.ui.playback.overlay.LiveTvChannelCarousel
 import com.github.damontecres.wholphin.ui.playback.overlay.PauseIndicator
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackAction
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackOverlay
@@ -98,6 +103,8 @@ import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.Media3SubtitleOverride
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.extensions.ticks
 import timber.log.Timber
@@ -244,12 +251,14 @@ fun PlaybackPageContent(
             )
         seekBarState.onValueChange(skipPosition)
     }
+    val isLiveTv = state.liveTv.active
+    val liveTvPrefs = preferences.appPreferences.interfacePreferences.liveTvPreferences
     val keyHandler =
-        remember(preferences) {
+        remember(preferences, isLiveTv) {
             PlaybackKeyHandler(
                 player = player,
                 controlsEnabled = state.nextUp == null,
-                skipWithLeftRight = true,
+                skipWithLeftRight = !isLiveTv,
                 seekForward = preferences.appPreferences.playbackPreferences.skipForwardMs.milliseconds,
                 seekBack = preferences.appPreferences.playbackPreferences.skipBackMs.milliseconds,
                 getDurationMs = { player.duration.coerceAtLeast(0L) },
@@ -271,6 +280,13 @@ fun PlaybackPageContent(
                 dpadSeekMode = prefs.dpadSeekMode,
                 onSeekToNext = viewModel::playNextUp,
                 onPSeekToPrevious = viewModel::playPrevious,
+                isLiveTv = { state.liveTv.active },
+                liveTvZapEnabled = {
+                    liveTvPrefs.dpadZapMode != LiveTvDpadZapMode.LIVE_TV_ZAP_DISABLED
+                },
+                isChannelCarouselVisible = { state.liveTv.carouselVisible },
+                onZap = viewModel::zapChannel,
+                onOpenChannelCarousel = viewModel::openChannelCarousel,
             )
         }
 
@@ -310,16 +326,24 @@ fun PlaybackPageContent(
             }
 
             PlaybackAction.Next -> {
-                // TODO focus is lost
-                viewModel.playNextUp()
+                if (isLiveTv) {
+                    viewModel.zapChannel(ZapDirection.DOWN_THE_LIST)
+                } else {
+                    // TODO focus is lost
+                    viewModel.playNextUp()
+                }
             }
 
             PlaybackAction.Previous -> {
-                val pos = player.currentPosition
-                if (pos < player.maxSeekToPreviousPosition && state.hasPrevious) {
-                    viewModel.playPrevious()
+                if (isLiveTv) {
+                    viewModel.zapChannel(ZapDirection.UP_THE_LIST)
                 } else {
-                    player.seekToPrevious()
+                    val pos = player.currentPosition
+                    if (pos < player.maxSeekToPreviousPosition && state.hasPrevious) {
+                        viewModel.playPrevious()
+                    } else {
+                        player.seekToPrevious()
+                    }
                 }
             }
 
@@ -470,6 +494,12 @@ fun PlaybackPageContent(
 
             // The playback controls
 
+            LiveTvZapOverlay(
+                viewModel = viewModel,
+                controlsVisible = controllerViewState.controlsVisible,
+                zapDelayMs = liveTvPrefs.effectiveZapDelayMs(),
+            )
+
             PlaybackOverlay(
                 modifier =
                     Modifier
@@ -480,9 +510,10 @@ fun PlaybackPageContent(
                 player = player,
                 controllerViewState = controllerViewState,
                 showPlay = playPauseState.showPlay,
-                previousEnabled = true,
-                nextEnabled = state.hasNext,
-                seekEnabled = true,
+                previousEnabled = if (isLiveTv) state.liveTv.hasChannels else true,
+                nextEnabled = if (isLiveTv) state.liveTv.hasChannels else state.hasNext,
+                seekEnabled = !isLiveTv,
+                isLiveTv = isLiveTv,
                 seekForward = preferences.appPreferences.playbackPreferences.skipForwardMs.milliseconds,
                 seekBack = preferences.appPreferences.playbackPreferences.skipBackMs.milliseconds,
                 skipBackOnResume = preferences.appPreferences.playbackPreferences.skipBackOnResume,
@@ -701,6 +732,17 @@ fun PlaybackPageContent(
         }
     }
 
+    if (state.liveTv.carouselVisible && state.liveTv.channels.isNotEmpty()) {
+        LiveTvChannelCarousel(
+            channels = state.liveTv.channels,
+            currentIndex = state.liveTv.activeIndex,
+            onSelectChannel = viewModel::tuneChannelFromCarousel,
+            onDismiss = viewModel::closeChannelCarousel,
+            onUserInteraction = viewModel::reportInteraction,
+            nextPrograms = state.liveTv.nextPrograms,
+        )
+    }
+
     if (subtitleSearchState.status != SubtitleSearchStatus.Inactive) {
         val wasPlaying = remember { player.isPlaying }
         LaunchedEffect(Unit) {
@@ -787,5 +829,67 @@ fun PlaybackPageContent(
             enableSubtitleDelay = player is MpvPlayer,
             enableVideoScale = player !is MpvPlayer,
         )
+    }
+}
+
+/**
+ * The Live TV channel banner shown while zapping.
+ *
+ * It observes only the [LiveTvPlaybackState] (not the whole [PlaybackState]) so frequent playback updates such as
+ * analytics don't recompose it while its rolling animation is running.
+ */
+@Composable
+private fun BoxScope.LiveTvZapOverlay(
+    viewModel: PlaybackViewModel,
+    controlsVisible: Boolean,
+    zapDelayMs: Long,
+) {
+    val liveTv by remember(viewModel) {
+        viewModel.state.map { it.liveTv }.distinctUntilChanged()
+    }.collectAsState(viewModel.state.value.liveTv)
+
+    var showBanner by remember { mutableStateOf(false) }
+    LaunchedEffect(
+        liveTv.lastZap?.sequence,
+        liveTv.isTuning,
+        liveTv.tuneStarted,
+        controlsVisible,
+        liveTv.carouselVisible,
+    ) {
+        if (!liveTv.active ||
+            liveTv.lastZap == null ||
+            liveTv.tuneStarted ||
+            !liveTv.isTuning ||
+            controlsVisible ||
+            liveTv.carouselVisible
+        ) {
+            showBanner = false
+        } else {
+            showBanner = true
+        }
+    }
+
+    val zap = liveTv.lastZap
+    val channel = liveTv.activeChannel
+    AnimatedVisibility(
+        visible = showBanner && zap != null && channel != null,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(250)),
+        modifier =
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 28.dp),
+    ) {
+        if (zap != null && channel != null) {
+            LiveTvChannelBanner(
+                channel = channel,
+                direction = zap.direction,
+                zapSequence = zap.sequence,
+                isTuning = liveTv.isTuning,
+                tuneStarted = liveTv.tuneStarted,
+                countdownMs = zapDelayMs,
+                nextProgram = channel.let { liveTv.nextPrograms[it.id] },
+            )
+        }
     }
 }

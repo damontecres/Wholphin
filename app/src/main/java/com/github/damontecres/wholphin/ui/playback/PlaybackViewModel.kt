@@ -31,6 +31,7 @@ import coil3.size.Size
 import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.Chapter
 import com.github.damontecres.wholphin.data.model.Playlist
@@ -43,10 +44,12 @@ import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
 import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
 import com.github.damontecres.wholphin.preferences.UserPreferences
+import com.github.damontecres.wholphin.preferences.effectiveZapDelayMs
 import com.github.damontecres.wholphin.preferences.enabled
 import com.github.damontecres.wholphin.services.DatePlayedService
 import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.ImageUrlService
+import com.github.damontecres.wholphin.services.LiveTvService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.PlayerFactory
@@ -83,13 +86,17 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -115,6 +122,7 @@ import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
+import org.jellyfin.sdk.model.api.PlaybackStopInfo
 import org.jellyfin.sdk.model.api.PlaystateCommand
 import org.jellyfin.sdk.model.api.PlaystateMessage
 import org.jellyfin.sdk.model.api.PlaystateRequest
@@ -136,7 +144,7 @@ import kotlin.time.Duration.Companion.seconds
  * This [ViewModel] is responsible for playing media including moving through playlists (including next up episodes)
  */
 @HiltViewModel(assistedFactory = PlaybackViewModel.Factory::class)
-@OptIn(markerClass = [UnstableApi::class])
+@OptIn(markerClass = [UnstableApi::class, FlowPreview::class])
 class PlaybackViewModel
     @AssistedInject
     constructor(
@@ -157,6 +165,7 @@ class PlaybackViewModel
         private val imageUrlService: ImageUrlService,
         private val screensaverService: ScreensaverService,
         private val musicService: MusicService,
+        private val liveTvService: LiveTvService,
         @Assisted private val destination: Destination,
     ) : ViewModel(),
         Player.Listener,
@@ -175,6 +184,15 @@ class PlaybackViewModel
         // Mutex & Job for changing playlist index
         private val playlistMutex = Mutex()
         private var playlistJob: Job? = null
+
+        private val channelRefreshMutex = Mutex()
+        private val zapChannelTargets =
+            MutableSharedFlow<Int>(
+                extraBufferCapacity = 1,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST,
+            )
+        private var zapSequence = 0L
+        private var zapJob: Job? = null
 
         val controllerViewState =
             ControllerViewState(
@@ -332,6 +350,31 @@ class PlaybackViewModel
                 }
             this.itemId = itemId
             val queriedItem = api.libraryApi.getItem(itemId).content
+            val isLiveTvInitial = queriedItem.type.isLiveTvChannel
+            if (isLiveTvInitial) {
+                _state.update {
+                    it.copy(
+                        liveTv =
+                            it.liveTv.copy(
+                                active = true,
+                            ),
+                    )
+                }
+                zapJob?.cancel()
+                zapJob =
+                    viewModelScope.launchIO {
+                        zapChannelTargets
+                            .debounce {
+                                preferences.appPreferences.interfacePreferences.liveTvPreferences
+                                    .effectiveZapDelayMs()
+                            }.collect { targetIndex ->
+                                tuneChannelByIndex(targetIndex)
+                            }
+                    }
+                viewModelScope.launchIO {
+                    loadLiveTvChannels(initialChannelId = queriedItem.id)
+                }
+            }
             val playlistItem =
                 if (queriedItem.type.playable) {
                     PlaylistItem.Media(BaseItem(queriedItem, false))
@@ -417,7 +460,7 @@ class PlaybackViewModel
                 playNextUp()
             }
 
-            if (!isPlaylist) {
+            if (!isPlaylist && !isLiveTvInitial) {
                 val result = playlistCreator.createFrom(queriedItem)
                 if (result is PlaylistCreationResult.Success && result.playlist.items.isNotEmpty()) {
                     _state.update {
@@ -477,7 +520,7 @@ class PlaybackViewModel
                 this@PlaybackViewModel.currentItem = playlistItem
                 this@PlaybackViewModel.itemId = item.id
 
-                val isLiveTv = item.type == BaseItemKind.TV_CHANNEL
+                val isLiveTv = item.type.isLiveTvChannel
                 val base = item.data
 
                 // Use the provided playback parameters or else check if the database has some
@@ -607,20 +650,60 @@ class PlaybackViewModel
                         trickPlayInfo = trickPlayInfo,
                     )
                 }
-                withContext(WholphinDispatchers.Main) {
-                    changeStreams(
-                        item = item,
-                        audioIndex = audioIndex,
-                        subtitleIndex = subtitleIndex,
-                        positionMs = if (positionMs > 0) positionMs else C.TIME_UNSET,
-                        sourceId = mediaSource?.id,
-                        enableDirectPlay = !forceTranscoding,
-                        enableDirectStream = !forceTranscoding,
-                    )
-                    player.prepare()
-                    player.play()
+                val superseded =
+                    withContext(WholphinDispatchers.Main) {
+                        changeStreams(
+                            item = item,
+                            audioIndex = audioIndex,
+                            subtitleIndex = subtitleIndex,
+                            positionMs = if (positionMs > 0) positionMs else C.TIME_UNSET,
+                            sourceId = mediaSource?.id,
+                            enableDirectPlay = !forceTranscoding,
+                            enableDirectStream = !forceTranscoding,
+                        )
+                        if (isLiveTv && isChannelSuperseded(item.id)) {
+                            Timber.d("Live TV playback for %s superseded before prepare", item.id)
+                            true
+                        } else {
+                            player.prepare()
+                            player.play()
+                            false
+                        }
+                    }
+                if (superseded) {
+                    return@withContext true
                 }
-                listenForSegments(item.id)
+                if (isLiveTv) {
+                    _state.update { currentState ->
+                        val resolvedIndex =
+                            currentState.liveTv.channels
+                                .indexOfFirst { it.id == item.id }
+                                .takeIf { it >= 0 }
+                                ?: currentState.liveTv.currentIndex
+                        val newerZapPending =
+                            currentState.liveTv.pendingIndex != null &&
+                                currentState.liveTv.pendingIndex != resolvedIndex
+                        currentState.copy(
+                            liveTv =
+                                if (newerZapPending) {
+                                    currentState.liveTv.copy(
+                                        active = true,
+                                        currentIndex = resolvedIndex,
+                                    )
+                                } else {
+                                    currentState.liveTv.copy(
+                                        active = true,
+                                        currentIndex = resolvedIndex,
+                                        pendingIndex = null,
+                                        isTuning = false,
+                                        tuneStarted = false,
+                                    )
+                                },
+                        )
+                    }
+                } else {
+                    listenForSegments(item.id)
+                }
                 return@withContext true
             }
 
@@ -708,6 +791,23 @@ class PlaybackViewModel
                 }
                 val source = response.mediaSources.firstOrNull()
                 source?.let { source ->
+                    if (item.type.isLiveTvChannel && isChannelSuperseded(itemId)) {
+                        if (source.liveStreamId != null || response.playSessionId != null) {
+                            Timber.d("Live TV tune for %s superseded; closing stream %s", itemId, source.liveStreamId)
+                            runCatching {
+                                api.sessionApi.reportPlaybackStopped(
+                                    PlaybackStopInfo(
+                                        itemId = itemId,
+                                        positionTicks = null,
+                                        failed = false,
+                                        playSessionId = response.playSessionId,
+                                        liveStreamId = source.liveStreamId,
+                                    ),
+                                )
+                            }
+                        }
+                        return@withContext
+                    }
                     val mediaUrl =
                         if (source.supportsDirectPlay) {
                             if (source.isRemote && source.path.isNotNullOrBlank()) {
@@ -1110,6 +1210,10 @@ class PlaybackViewModel
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
+                if (state.value.liveTv.active) {
+                    Timber.v("Live TV playback state is STATE_ENDED; ignoring Next Up")
+                    return
+                }
                 Timber.v("Playback state is STATE_ENDED")
                 viewModelScope.launchDefault {
                     when (val nextItem = state.value.nextItem()) {
@@ -1401,6 +1505,230 @@ class PlaybackViewModel
                     }
                 }
             }
+        }
+
+        private suspend fun loadLiveTvChannels(initialChannelId: UUID?) {
+            channelRefreshMutex.withLock {
+                try {
+                    val liveTvPrefs = preferences.appPreferences.interfacePreferences.liveTvPreferences
+                    val channelDtos =
+                        liveTvService.getChannels(
+                            userId = serverRepository.currentUser?.id,
+                            sortByRecentlyWatched = liveTvPrefs.sortByRecentlyWatched,
+                            favoriteChannelsAtBeginning = liveTvPrefs.favoriteChannelsAtBeginning,
+                            addCurrentProgram = true,
+                        )
+                    val channels = channelDtos.map { BaseItem(it, false) }
+                    val targetId = initialChannelId ?: itemId
+                    val nowMs = System.currentTimeMillis()
+                    _state.update { currentState ->
+                        val resolvedIndex =
+                            channels
+                                .indexOfFirst { it.id == targetId }
+                                .takeIf { it >= 0 }
+                                ?: currentState.liveTv.currentIndex
+                        currentState.copy(
+                            liveTv =
+                                currentState.liveTv.copy(
+                                    channels = channels,
+                                    currentIndex = resolvedIndex,
+                                    channelsFetchedAtMs = nowMs,
+                                ),
+                        )
+                    }
+                    loadNextPrograms(channels)
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    Timber.w(ex, "Failed to load Live TV channels for playback")
+                }
+            }
+        }
+
+        private suspend fun loadNextPrograms(channels: List<BaseItem>) {
+            try {
+                val next =
+                    liveTvService.getNextPrograms(
+                        userId = serverRepository.currentUser?.id,
+                        channelIds = channels.map { it.id },
+                    )
+                _state.update { it.copy(liveTv = it.liveTv.copy(nextPrograms = next)) }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                // Optional extra info, so the banner simply omits it
+                Timber.w(ex, "Failed to load next programs for Live TV")
+            }
+        }
+
+        fun zapChannel(direction: ZapDirection) {
+            var targetIndex: Int? = null
+            _state.update { currentState ->
+                val liveTv = currentState.liveTv
+                if (!liveTv.active || !liveTv.hasChannels) {
+                    currentState
+                } else {
+                    val nextIndex =
+                        LiveTvChannelList(liveTv.channels, liveTv.currentIndex)
+                            .step(liveTv.activeIndex, direction)
+                    targetIndex = nextIndex
+                    zapSequence++
+                    currentState.copy(
+                        liveTv =
+                            liveTv.copy(
+                                pendingIndex = nextIndex,
+                                isTuning = true,
+                                tuneStarted = false,
+                                lastZap = ZapEvent(nextIndex, direction, zapSequence),
+                            ),
+                    )
+                }
+            }
+            targetIndex?.let {
+                zapChannelTargets.tryEmit(it)
+                prefetchChannelLogos(it)
+            }
+        }
+
+        private val prefetchedLogoIds = mutableSetOf<UUID>()
+
+        /**
+         * Warm the image cache for the channels around [centerIndex] so logos are already there when the banner
+         * rolls to them instead of popping in mid-animation
+         */
+        private fun prefetchChannelLogos(centerIndex: Int) {
+            viewModelScope.launchIO {
+                val channels = state.value.liveTv.channels
+                val list = LiveTvChannelList(channels, centerIndex)
+                (-LOGO_PREFETCH_RADIUS..LOGO_PREFETCH_RADIUS).forEach { delta ->
+                    channels.getOrNull(list.stepBy(centerIndex, delta))?.let { channel ->
+                        if (prefetchedLogoIds.size >= MAX_PREFETCHED_LOGO_IDS) prefetchedLogoIds.clear()
+                        if (prefetchedLogoIds.add(channel.id)) {
+                            imageUrlService.getItemImageUrl(channel, ImageType.PRIMARY)?.takeIf { it.isNotBlank() }?.let { url ->
+                                context.imageLoader.enqueue(
+                                    ImageRequest
+                                        .Builder(context)
+                                        .data(url)
+                                        .build(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        fun openChannelCarousel() {
+            Timber.d("openChannelCarousel: channels=%s", state.value.liveTv.channels.size)
+            val shouldRefresh =
+                System.currentTimeMillis() - state.value.liveTv.channelsFetchedAtMs > CHANNEL_CACHE_TTL_MS
+            _state.update {
+                it.copy(liveTv = it.liveTv.copy(carouselVisible = true))
+            }
+            if (shouldRefresh) {
+                viewModelScope.launchIO {
+                    loadLiveTvChannels(initialChannelId = null)
+                }
+            }
+        }
+
+        fun closeChannelCarousel() {
+            _state.update {
+                it.copy(liveTv = it.liveTv.copy(carouselVisible = false))
+            }
+        }
+
+        fun tuneChannelFromCarousel(channel: BaseItem) {
+            val index = state.value.liveTv.channels.indexOfFirst { it.id == channel.id }
+            _state.update {
+                it.copy(
+                    liveTv =
+                        it.liveTv.copy(
+                            carouselVisible = false,
+                            pendingIndex = if (index >= 0) index else it.liveTv.pendingIndex,
+                            isTuning = if (index >= 0) true else it.liveTv.isTuning,
+                            tuneStarted = if (index >= 0) true else it.liveTv.tuneStarted,
+                        ),
+                )
+            }
+            if (index >= 0) {
+                viewModelScope.launchIO {
+                    tuneChannelByIndex(index)
+                }
+            }
+        }
+
+        internal suspend fun tuneChannelByIndex(index: Int) {
+            playlistMutex.withLock {
+                val liveTv = state.value.liveTv
+                val channel = liveTv.channels.getOrNull(index) ?: return
+                if (channel.id == itemId && liveTv.pendingIndex == null) {
+                    _state.update {
+                        it.copy(liveTv = it.liveTv.copy(isTuning = false, tuneStarted = false))
+                    }
+                    return
+                }
+                try {
+                    // Countdown is over: the banner switches from the countdown ring to "Tuning…"
+                    _state.update { it.copy(liveTv = it.liveTv.copy(tuneStarted = true)) }
+                    // Close the previous live stream and wait for the server to acknowledge before opening the next,
+                    // otherwise both streams are briefly open and tuners/provider connections can be exhausted (HTTP 500)
+                    val previousListener = this@PlaybackViewModel.activityListener
+                    this@PlaybackViewModel.activityListener = null
+                    withContext(WholphinDispatchers.Main) {
+                        previousListener?.let { player.removeListener(it) }
+                    }
+                    previousListener?.let {
+                        withContext(WholphinDispatchers.Main) { it.releaseAndAwait() }
+                    }
+                    withContext(WholphinDispatchers.Main) {
+                        player.stop()
+                    }
+                    Timber.d("Tuning channel %s (%s)", channel.name, channel.id)
+                    val played = play(PlaylistItem.Media(channel), positionMs = 0L)
+                    if (!played) {
+                        clearPendingTuneIfMatching(index)
+                    }
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    Timber.e(ex, "Error tuning channel %s", channel.id)
+                    clearPendingTuneIfMatching(index)
+                    showToast(context, context.getString(R.string.live_tv_tune_error, ex.localizedMessage.orEmpty()), Toast.LENGTH_SHORT)
+                }
+            }
+        }
+
+        private fun isChannelSuperseded(itemId: UUID): Boolean {
+            val liveTv = state.value.liveTv
+            if (!liveTv.active) return false
+            val pending = liveTv.pendingIndex ?: return false
+            val pendingId = liveTv.channels.getOrNull(pending)?.id ?: return false
+            return pendingId != itemId
+        }
+
+        private fun clearPendingTuneIfMatching(index: Int) {
+            _state.update { currentState ->
+                val pending = currentState.liveTv.pendingIndex
+                if (pending == null || pending == index) {
+                    currentState.copy(
+                        liveTv =
+                            currentState.liveTv.copy(
+                                pendingIndex = null,
+                                isTuning = false,
+                                tuneStarted = false,
+                            ),
+                    )
+                } else {
+                    currentState
+                }
+            }
+        }
+
+        companion object {
+            private const val LOGO_PREFETCH_RADIUS = 2
+            private const val MAX_PREFETCHED_LOGO_IDS = 64
+            internal const val CHANNEL_CACHE_TTL_MS = 60_000L
         }
 
         override fun onTracksChanged(tracks: Tracks) {

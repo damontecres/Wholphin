@@ -100,3 +100,6 @@ fun getTypeFor(collectionType: CollectionType): BaseItemKind? =
         CollectionType.PLAYLISTS -> BaseItemKind.PLAYLIST
         CollectionType.FOLDERS -> BaseItemKind.FOLDER
     }
+
+val BaseItemKind.isLiveTvChannel: Boolean
+    get() = this == BaseItemKind.TV_CHANNEL || this == BaseItemKind.LIVE_TV_CHANNEL

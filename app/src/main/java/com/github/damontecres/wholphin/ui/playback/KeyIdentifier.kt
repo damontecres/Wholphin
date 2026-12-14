@@ -86,3 +86,7 @@ fun isPlayKeyUp(key: KeyEvent) = key.type == KeyEventType.KeyUp && (key.key == K
 fun isUp(event: KeyEvent): Boolean = event.key == Key.DirectionUp || event.key == Key.SystemNavigationUp
 
 fun isDown(event: KeyEvent): Boolean = event.key == Key.DirectionDown || event.key == Key.SystemNavigationDown
+
+fun isChannelUp(event: KeyEvent): Boolean = event.key == Key.ChannelUp
+
+fun isChannelDown(event: KeyEvent): Boolean = event.key == Key.ChannelDown

@@ -82,21 +82,43 @@ class TrackActivityPlaybackListener(
         TIMER.purge()
         val position = player.currentPosition.milliseconds
         launch("reportPlaybackStopped") {
-            getState.invoke()?.let { state ->
-                Timber.v("reportPlaybackStopped for ${state.itemId} at $position")
-                if (position < Duration.ZERO) {
-                    Timber.w("Negative position when reporting playback stopped: %s", position)
-                }
-                api.sessionApi.reportPlaybackStopped(
-                    PlaybackStopInfo(
-                        itemId = state.itemId,
-                        positionTicks = position.inWholeTicks.takeIf { it >= 0 },
-                        failed = false,
-                        playSessionId = state.playSessionId,
-                        liveStreamId = state.liveStreamId,
-                    ),
-                )
+            reportStopped(position)
+        }
+    }
+
+    /**
+     * Same as [release], but suspends until the server acknowledged the stop.
+     *
+     * For live TV this guarantees the previous live stream (and its tuner) is closed before the next one is opened.
+     * Must be called from the main thread since it reads the player position.
+     */
+    suspend fun releaseAndAwait() {
+        task.cancel()
+        TIMER.purge()
+        val position = player.currentPosition.milliseconds
+        try {
+            reportStopped(position)
+        } catch (ex: Exception) {
+            if (ex is kotlinx.coroutines.CancellationException) throw ex
+            Timber.w(ex, "Exception during reportPlaybackStopped")
+        }
+    }
+
+    private suspend fun reportStopped(position: Duration) {
+        getState.invoke()?.let { state ->
+            Timber.v("reportPlaybackStopped for ${state.itemId} at $position")
+            if (position < Duration.ZERO) {
+                Timber.w("Negative position when reporting playback stopped: %s", position)
             }
+            api.sessionApi.reportPlaybackStopped(
+                PlaybackStopInfo(
+                    itemId = state.itemId,
+                    positionTicks = position.inWholeTicks.takeIf { it >= 0 },
+                    failed = false,
+                    playSessionId = state.playSessionId,
+                    liveStreamId = state.liveStreamId,
+                ),
+            )
         }
     }
 
