@@ -1,5 +1,8 @@
 package com.github.damontecres.wholphin.test
 
+import android.content.Context
+import androidx.annotation.StringRes
+import androidx.test.core.app.ApplicationProvider
 import com.github.damontecres.wholphin.data.CurrentUser
 import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.data.model.JellyfinUser
@@ -161,3 +164,10 @@ fun assertNotNull(obj: Any?) {
     }
     org.junit.Assert.assertNotNull(obj)
 }
+
+/**
+ * Resolves a string resource using the test application context. This is useful for UI unit tests.
+ */
+fun testStringResource(
+    @StringRes resId: Int,
+) = ApplicationProvider.getApplicationContext<Context>().getString(resId)

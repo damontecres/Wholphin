@@ -1,7 +1,6 @@
 package com.github.damontecres.wholphin.ui
 
 import android.content.Context
-import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -22,6 +21,7 @@ import com.github.damontecres.wholphin.services.SeerrState
 import com.github.damontecres.wholphin.services.ServerPluginApi
 import com.github.damontecres.wholphin.test.NoHiltTestActivity
 import com.github.damontecres.wholphin.test.addActivityToRobolectricRule
+import com.github.damontecres.wholphin.test.testStringResource
 import com.github.damontecres.wholphin.test.user
 import com.github.damontecres.wholphin.ui.setup.seerr.AddSeerServerDialog
 import com.github.damontecres.wholphin.ui.setup.seerr.SeerrDialog
@@ -54,7 +54,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @Config(application = HiltTestApplication::class, sdk = [34])
@@ -77,6 +76,18 @@ class SeerrDialogTests {
     fun tearDown() {
         WholphinDispatchers.reset()
     }
+
+    private val labelUrl = composeTestRule.onNodeWithText(testStringResource(R.string.url))
+    private val labelUsername = composeTestRule.onNodeWithText(testStringResource(R.string.username))
+    private val labelPassword = composeTestRule.onNodeWithText(testStringResource(R.string.password))
+    private val labelApiKey = composeTestRule.onNodeWithText(testStringResource(R.string.api_key))
+
+    private val editTextUrl = composeTestRule.onNodeWithTag("url")
+    private val editTextUsername = composeTestRule.onNodeWithTag("username")
+    private val editTextPassword = composeTestRule.onNodeWithTag("password")
+    private val editTextApiKey = composeTestRule.onNodeWithTag("apikey")
+
+    private val buttonSubmit = composeTestRule.onNodeWithText(testStringResource(R.string.submit))
 
     @Test
     fun `Basic submit url username password`() {
@@ -105,23 +116,23 @@ class SeerrDialogTests {
         }
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
-        composeTestRule.onNodeWithText("URL").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Username").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Password").assertIsDisplayed()
+        labelUrl.assertIsDisplayed()
+        labelUsername.assertIsDisplayed()
+        labelPassword.assertIsDisplayed()
 
-        val submitButton = composeTestRule.onNodeWithText("Submit")
-        submitButton.assertIsDisplayed()
-        submitButton.assertIsNotEnabled()
+        val buttonSubmit = buttonSubmit
+        buttonSubmit.assertIsDisplayed()
+        buttonSubmit.assertIsNotEnabled()
 
-        composeTestRule.onNodeWithTag("url").assertIsFocused()
+        editTextUrl.assertIsFocused()
 
-        composeTestRule.onNodeWithTag("url").performTextInput("localhost")
-        composeTestRule.onNodeWithTag("username").performTextInput("username123")
-        composeTestRule.onNodeWithTag("password").performTextInput("password123")
+        editTextUrl.performTextInput("localhost")
+        editTextUsername.performTextInput("username123")
+        editTextPassword.performTextInput("password123")
 
-        composeTestRule.onNodeWithText("Submit").assertIsEnabled()
+        buttonSubmit.assertIsEnabled()
 
-        submitButton.requestFocus().performClickEnter()
+        buttonSubmit.requestFocus().performClickEnter()
 
         assertEquals("localhost", submitUrl)
         assertEquals("username123", submitUsername)
@@ -156,22 +167,22 @@ class SeerrDialogTests {
         }
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
-        composeTestRule.onNodeWithTag("url").assertIsFocused()
+        editTextUrl.assertIsFocused()
 
-        composeTestRule.onNodeWithText("URL").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Username").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Password").assertIsDisplayed()
+        labelUrl.assertIsDisplayed()
+        labelUsername.assertIsDisplayed()
+        labelPassword.assertIsDisplayed()
 
-        val submitButton = composeTestRule.onNodeWithText("Submit")
-        submitButton.assertIsDisplayed()
-        submitButton.assertIsNotEnabled()
+        val buttonSubmit = buttonSubmit
+        buttonSubmit.assertIsDisplayed()
+        buttonSubmit.assertIsNotEnabled()
 
-        composeTestRule.onNodeWithTag("url").performTextInput("localhost")
-        composeTestRule.onNodeWithTag("password").performTextInput("password123")
+        editTextUrl.performTextInput("localhost")
+        editTextPassword.performTextInput("password123")
 
-        composeTestRule.onNodeWithText("Submit").assertIsEnabled()
+        buttonSubmit.assertIsEnabled()
 
-        submitButton.requestFocus().performClickEnter()
+        buttonSubmit.requestFocus().performClickEnter()
 
         assertEquals("localhost", submitUrl)
         assertEquals("username456", submitUsername)
@@ -197,7 +208,7 @@ class SeerrDialogTests {
         }
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
-        composeTestRule.onNodeWithTag("username").assertIsFocused()
+        editTextUsername.assertIsFocused()
     }
 
     @Test
@@ -218,7 +229,7 @@ class SeerrDialogTests {
         }
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
-        composeTestRule.onNodeWithTag("password").assertIsFocused()
+        editTextPassword.assertIsFocused()
     }
 
     @Test
@@ -239,16 +250,16 @@ class SeerrDialogTests {
         }
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
-        composeTestRule.onNodeWithText("URL").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Username").assertIsNotDisplayed()
-        composeTestRule.onNodeWithText("Password").assertIsNotDisplayed()
+        labelUrl.assertIsDisplayed()
+        labelUsername.assertIsNotDisplayed()
+        labelPassword.assertIsNotDisplayed()
 
         composeTestRule.onNodeWithText("Use different username").requestFocus().performClickEnter()
 
         // Now should show username & password fields
-        composeTestRule.onNodeWithText("URL").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Username").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Password").assertIsDisplayed()
+        labelUrl.assertIsDisplayed()
+        labelUsername.assertIsDisplayed()
+        labelPassword.assertIsDisplayed()
         composeTestRule.onNodeWithText("Use different username").assertIsNotDisplayed()
     }
 
@@ -279,22 +290,22 @@ class SeerrDialogTests {
         }
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
-        composeTestRule.onNodeWithTag("url").assertIsFocused()
+        editTextUrl.assertIsFocused()
 
-        composeTestRule.onNodeWithText("URL").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Username").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Password").assertIsDisplayed()
+        labelUrl.assertIsDisplayed()
+        labelUsername.assertIsDisplayed()
+        labelPassword.assertIsDisplayed()
 
-        val submitButton = composeTestRule.onNodeWithText("Submit")
-        submitButton.assertIsDisplayed()
-        submitButton.assertIsNotEnabled()
+        val buttonSubmit = buttonSubmit
+        buttonSubmit.assertIsDisplayed()
+        buttonSubmit.assertIsNotEnabled()
 
-        composeTestRule.onNodeWithTag("url").performTextInput("localhost")
-        composeTestRule.onNodeWithTag("password").performTextInput("password123")
+        editTextUrl.performTextInput("localhost")
+        editTextPassword.performTextInput("password123")
 
-        composeTestRule.onNodeWithText("Submit").assertIsEnabled()
+        buttonSubmit.assertIsEnabled()
 
-        submitButton.requestFocus().performClickEnter()
+        buttonSubmit.requestFocus().performClickEnter()
 
         assertEquals("localhost", submitUrl)
         assertEquals("username456", submitUsername)
@@ -329,23 +340,22 @@ class SeerrDialogTests {
         }
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
-        composeTestRule.onNodeWithTag("url").assertIsFocused()
+        editTextUrl.assertIsFocused()
 
-        composeTestRule.onNodeWithText("URL").assertIsDisplayed()
+        labelUrl.assertIsDisplayed()
         composeTestRule.onNodeWithText("API Key").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Username").assertIsNotDisplayed()
-        composeTestRule.onNodeWithText("Password").assertIsNotDisplayed()
+        labelUsername.assertIsNotDisplayed()
+        labelPassword.assertIsNotDisplayed()
 
-        val submitButton = composeTestRule.onNodeWithText("Submit")
-        submitButton.assertIsDisplayed()
-        submitButton.assertIsNotEnabled()
+        buttonSubmit.assertIsDisplayed()
+        buttonSubmit.assertIsNotEnabled()
 
-        composeTestRule.onNodeWithTag("url").performTextInput("localhost")
+        editTextUrl.performTextInput("localhost")
         composeTestRule.onNodeWithTag("apikey").performTextInput("apikey1234")
 
-        composeTestRule.onNodeWithText("Submit").assertIsEnabled()
+        buttonSubmit.assertIsEnabled()
 
-        submitButton.requestFocus().performClickEnter()
+        buttonSubmit.requestFocus().performClickEnter()
 
         assertEquals("localhost", submitUrl)
         assertEquals("", submitUsername)
@@ -416,29 +426,27 @@ class SeerrDialogTests {
         }
 
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
-        shadowOf(Looper.getMainLooper()).idle()
 
         // Pick auth method
-        composeTestRule.onNodeWithText(context.getString(R.string.api_key)).assertIsDisplayed()
-        composeTestRule.onNodeWithText(context.getString(R.string.seerr_jellyfin_user)).assertIsDisplayed()
-        composeTestRule.onNodeWithText(context.getString(R.string.seerr_local_user)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(testStringResource(R.string.api_key)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_jellyfin_user)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_local_user)).assertIsDisplayed()
 
-        composeTestRule.onNodeWithText(context.getString(R.string.seerr_jellyfin_user)).requestFocus().performClickEnter()
+        composeTestRule.onNodeWithText(testStringResource(R.string.seerr_jellyfin_user)).requestFocus().performClickEnter()
 
         // Enter credentials & submit
-        composeTestRule.onNodeWithText("URL").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Username").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Password").assertIsDisplayed()
+        labelUrl.assertIsDisplayed()
+        labelUsername.assertIsDisplayed()
+        labelPassword.assertIsDisplayed()
 
-        val submitButton = composeTestRule.onNodeWithText("Submit")
-        submitButton.assertIsDisplayed()
-        submitButton.assertIsNotEnabled()
+        buttonSubmit.assertIsDisplayed()
+        buttonSubmit.assertIsNotEnabled()
 
-        composeTestRule.onNodeWithTag("url").performTextInput("localhost")
-        composeTestRule.onNodeWithTag("username").performTextInput("username123")
-        composeTestRule.onNodeWithTag("password").performTextInput("password123")
+        editTextUrl.performTextInput("localhost")
+        editTextUsername.performTextInput("username123")
+        editTextPassword.performTextInput("password123")
 
-        submitButton.requestFocus().performClickEnter()
+        buttonSubmit.requestFocus().performClickEnter()
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
         // URL will be changed
