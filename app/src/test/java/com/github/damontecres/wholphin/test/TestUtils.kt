@@ -2,6 +2,9 @@ package com.github.damontecres.wholphin.test
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.test.core.app.ApplicationProvider
 import com.github.damontecres.wholphin.data.CurrentUser
 import com.github.damontecres.wholphin.data.model.JellyfinServer
@@ -171,3 +174,17 @@ fun assertNotNull(obj: Any?) {
 fun testStringResource(
     @StringRes resId: Int,
 ) = ApplicationProvider.getApplicationContext<Context>().getString(resId)
+
+/**
+ * Returns the [SemanticsProperties.Text] of the node iff there is exactly 1 value
+ *
+ * @throws [AssertionError] if there is not exactly 1 value
+ */
+fun SemanticsNodeInteraction.semanticTextValue(): String {
+    val texts = fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+    assertNotNull(texts)
+    if (texts.size != 1) {
+        throw AssertionError("Node does not have exactly 1 text: ${texts.size}")
+    }
+    return texts.first().toString()
+}
