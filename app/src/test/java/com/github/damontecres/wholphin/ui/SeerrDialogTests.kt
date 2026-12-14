@@ -71,7 +71,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class SeerrDialogTests {
     @get:Rule(order = 1)
-    val addActivityToRobolectricRule = addActivityToRobolectricRule(NoHiltTestActivity::class)
+    val addActivityToRobolectricRule = addActivityToRobolectricRule<NoHiltTestActivity>()
 
     @get:Rule(order = 2)
     val composeTestRule = createAndroidComposeRule<NoHiltTestActivity>()
