@@ -786,4 +786,5 @@
         <item quantity="one">%1$d Filtre</item>
         <item quantity="other">%1$d Filtre</item>
     </plurals>
+    <string name="blocklist_verb">Engellenen</string>
 </resources>
