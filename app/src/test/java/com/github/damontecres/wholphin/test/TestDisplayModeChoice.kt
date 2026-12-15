@@ -206,6 +206,68 @@ class TestDisplayModeChoice {
     }
 
     @Test
+    fun `prefer 48 Hz over 60 Hz with either resolution setting`() {
+        val uhd48 = UHD_24.copy(refreshRate = 48f)
+        val uhd50 = UHD_30.copy(refreshRate = 50f)
+        val fractional48 = uhd48.copy(refreshRate = 47.952f)
+        val fractional60 = UHD_60.copy(refreshRate = 59.94f)
+
+        for (resolutionSwitch in listOf(false, true)) {
+            val modes = listOf(uhd48, uhd50, UHD_60)
+            Assert.assertEquals(uhd48, chooseMode(modes, 24f, resolutionSwitch))
+            Assert.assertEquals(uhd48, chooseMode(modes, 23.976f, resolutionSwitch))
+            Assert.assertEquals(fractional48, chooseMode(listOf(fractional48, fractional60), 23.976f, resolutionSwitch))
+        }
+    }
+
+    @Test
+    fun `prefer 120 Hz over 60 Hz for 24 fps`() {
+        val uhd120 = UHD_24.copy(refreshRate = 120f)
+        for (resolutionSwitch in listOf(false, true)) {
+            Assert.assertEquals(uhd120, chooseMode(listOf(UHD_60, uhd120), 24f, resolutionSwitch))
+        }
+    }
+
+    @Test
+    fun `prefer a near integer multiple over exact pulldown`() {
+        val uhd48 = UHD_24.copy(refreshRate = 48f)
+        val fractional60 = UHD_60.copy(refreshRate = 59.94f)
+        for (resolutionSwitch in listOf(false, true)) {
+            Assert.assertEquals(uhd48, chooseMode(listOf(uhd48, fractional60), 23.976f, resolutionSwitch))
+        }
+    }
+
+    @Test
+    fun `rank exact and near matches within each cadence`() {
+        val modes =
+            listOf(23.976f, 24f, 47.952f, 48f, 59.94f, 60f)
+                .mapIndexed { id, rate -> DisplayMode(id, 3840, 2160, rate) }
+        for (resolutionSwitch in listOf(false, true)) {
+            for ((index, expected) in modes.withIndex()) {
+                Assert.assertEquals(expected, chooseMode(modes.drop(index), 23.976f, resolutionSwitch))
+            }
+        }
+    }
+
+    @Test
+    fun `rank multiples within the preferred resolution`() {
+        val hd48 = HD_24.copy(refreshRate = 48f)
+        val modes = listOf(UHD_60, hd48, HD_60)
+        for ((resolutionSwitch, expected) in listOf(false to UHD_60, true to hd48)) {
+            val result =
+                RefreshRateService.findDisplayMode(
+                    displayModes = modes,
+                    streamWidth = 1920,
+                    streamHeight = 1080,
+                    targetFrameRate = 24f,
+                    refreshRateSwitch = true,
+                    resolutionSwitch = resolutionSwitch,
+                )
+            Assert.assertEquals(expected, result)
+        }
+    }
+
+    @Test
     fun `tolerance accepts 120 Hz doubles on either side of the target`() {
         val integer120 = UHD_60.copy(refreshRate = 120f)
         val fractional120 = UHD_60.copy(refreshRate = 119.88f)

@@ -171,62 +171,62 @@ class RefreshRateService
 
                 fun oneToOneError(mode: DisplayMode) = frameRateError(mode.refreshRateRounded, streamRate.toDouble(), tolerance)
 
-                fun cadenceError(mode: DisplayMode) = cadenceError(mode.refreshRateRounded, streamRate, tolerance)
-
                 val oneToOne = candidates.filter { oneToOneError(it).isFinite() }
-                val compatible =
-                    if (refreshRateSwitch) {
-                        candidates.filter { frameRateMatches(it.refreshRateRounded, streamRate) }
-                    } else {
-                        candidates.filter { cadenceError(it).isFinite() }
-                    }
-                if (!resolutionSwitch) {
-                    return oneToOne.closestAtResolution(oneToOne.largestMode(), ::oneToOneError)
-                        ?: if (refreshRateSwitch) {
-                            compatible.closestAtResolution(compatible.largestMode(), ::cadenceError)
-                        } else {
-                            candidates.largestMode()
-                        }
+                if (oneToOne.isNotEmpty()) {
+                    return oneToOne.atPreferredResolution(resolutionSwitch).minByOrNull(::oneToOneError)
                 }
 
-                val exactResolution = oneToOne.firstOrNull { it.physicalWidth == streamWidth && it.physicalHeight == streamHeight }
-                return oneToOne.closestAtResolution(exactResolution, ::oneToOneError)
-                    ?: oneToOne.asReversed().closestAtResolution(oneToOne.lastOrNull(), ::oneToOneError)
-                    ?: compatible.asReversed().closestAtResolution(compatible.lastOrNull(), ::cadenceError)
-                    ?: candidates.takeUnless { refreshRateSwitch }?.largestMode()
+                if (!refreshRateSwitch) {
+                    if (!resolutionSwitch) return candidates.largestMode()
+                    return candidates.lastOrNull { frameRateMatches(it.refreshRateRounded, streamRate, tolerance) }
+                        ?: candidates.largestMode()
+                }
+
+                // Prefer even a near integer multiple over exact 3:2 pulldown.
+                val compatible = candidates.filter { frameRateMatches(it.refreshRateRounded, streamRate) }
+                return compatible.atPreferredResolution(resolutionSwitch).minWithOrNull(
+                    compareBy<DisplayMode> { integerMultipleError(it.refreshRateRounded, streamRate, tolerance) }
+                        .thenBy { pulldownError(it.refreshRateRounded, streamRate, tolerance) },
+                )
             }
 
             private fun List<DisplayMode>.largestMode(): DisplayMode? = maxByOrNull { it.physicalWidth * it.physicalHeight }
 
-            private fun List<DisplayMode>.closestAtResolution(
-                preferred: DisplayMode?,
-                error: (DisplayMode) -> Double,
-            ): DisplayMode? {
-                if (preferred == null) return null
-                return asSequence()
-                    .filter { it.physicalWidth == preferred.physicalWidth && it.physicalHeight == preferred.physicalHeight }
-                    .minByOrNull(error)
+            private fun List<DisplayMode>.atPreferredResolution(resolutionSwitch: Boolean): Sequence<DisplayMode> {
+                val preferred = (if (resolutionSwitch) lastOrNull() else largestMode()) ?: return emptySequence()
+                return asSequence().filter {
+                    it.physicalWidth == preferred.physicalWidth && it.physicalHeight == preferred.physicalHeight
+                }
             }
 
             fun frameRateMatches(
                 refreshRateRounded: Int,
                 streamRate: Int,
-            ): Boolean = cadenceError(refreshRateRounded, streamRate, FRAME_RATE_TOLERANCE).isFinite()
+            ): Boolean = frameRateMatches(refreshRateRounded, streamRate, FRAME_RATE_TOLERANCE)
 
-            private fun cadenceError(
+            private fun frameRateMatches(
+                refreshRate: Int,
+                streamRate: Int,
+                tolerance: Double,
+            ): Boolean =
+                integerMultipleError(refreshRate, streamRate, tolerance).isFinite() ||
+                    pulldownError(refreshRate, streamRate, tolerance).isFinite()
+
+            private fun integerMultipleError(
                 refreshRate: Int,
                 streamRate: Int,
                 tolerance: Double,
             ): Double {
                 if (streamRate <= 0) return Double.POSITIVE_INFINITY
                 val multiple = (refreshRate.toDouble() / streamRate).roundToInt()
-                val integerTarget = streamRate.toDouble() * multiple
-                val pulldownTarget = (streamRate * 2.5).roundToLong().toDouble()
-                return minOf(
-                    frameRateError(refreshRate, integerTarget, tolerance),
-                    frameRateError(refreshRate, pulldownTarget, tolerance),
-                )
+                return frameRateError(refreshRate, streamRate.toDouble() * multiple, tolerance)
             }
+
+            private fun pulldownError(
+                refreshRate: Int,
+                streamRate: Int,
+                tolerance: Double,
+            ): Double = frameRateError(refreshRate, (streamRate * 2.5).roundToLong().toDouble(), tolerance)
 
             private fun frameRateError(
                 refreshRate: Int,
