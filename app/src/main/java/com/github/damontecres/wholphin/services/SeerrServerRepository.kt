@@ -88,6 +88,33 @@ class SeerrServerRepository
             }
         }
 
+        /**
+         * Refresh the current server's public settings and current user's config
+         */
+        suspend fun refreshSettings() {
+            if (connection.value.connection is SeerrConnectionStatus.Success) {
+                val userConfig = seerrApi.api.authApi.authMeGet()
+                val publicSettings = seerrApi.api.settingsApi.settingsPublicGet()
+                _connection.update {
+                    if (it.connection is SeerrConnectionStatus.Success) {
+                        it.copy(
+                            connection =
+                                SeerrConnectionStatus.Success(
+                                    CurrentSeerr(
+                                        it.connection.current.server,
+                                        it.connection.current.user,
+                                        userConfig,
+                                        publicSettings,
+                                    ),
+                                ),
+                        )
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
+
         suspend fun addAndChangeServer(
             url: String,
             apiKey: String,

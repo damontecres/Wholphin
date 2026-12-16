@@ -1,6 +1,5 @@
 package com.github.damontecres.wholphin.ui.cards
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -98,6 +97,7 @@ fun DiscoverItemCard(
                         .fillMaxSize(),
             ) {
                 ItemCardImage(
+                    type = ItemCardImageType.from(item?.type),
                     imageUrl = item?.posterUrl,
                     name = item?.title,
                     showOverlay = false,
@@ -129,8 +129,7 @@ fun DiscoverItemCard(
                     }
 
                     SeerrAvailability.BLOCKLISTED -> {
-                        // TODO handle block listed
-//                        BlocklistedIndicator(Modifier.align(Alignment.TopEnd))
+                        BlocklistedIndicator(Modifier.align(Alignment.TopEnd))
                     }
 
                     SeerrAvailability.UNKNOWN,
