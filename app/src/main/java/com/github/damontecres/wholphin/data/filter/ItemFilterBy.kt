@@ -16,6 +16,8 @@ val DefaultFilterOptions =
         VideoTypeFilter,
         YearFilter,
         DecadeFilter,
+        AudioLanguageFilter,
+        SubtitleLanguageFilter,
     )
 
 val DefaultTvFilterOptions =
@@ -29,6 +31,8 @@ val DefaultTvFilterOptions =
         VideoTypeFilter,
         YearFilter,
         DecadeFilter,
+        AudioLanguageFilter,
+        SubtitleLanguageFilter,
     )
 
 val DefaultForFavoritesFilterOptions =
@@ -40,6 +44,8 @@ val DefaultForFavoritesFilterOptions =
         VideoTypeFilter,
         YearFilter,
         DecadeFilter,
+        AudioLanguageFilter,
+        SubtitleLanguageFilter,
     )
 
 val DefaultForGenresFilterOptions =
@@ -75,6 +81,8 @@ val DefaultPlaylistItemsOptions =
         VideoTypeFilter,
         YearFilter,
         DecadeFilter,
+        AudioLanguageFilter,
+        SubtitleLanguageFilter,
     )
 
 fun filterOptionsFor(collectionType: CollectionType?) =
@@ -234,4 +242,30 @@ data object StudioFilter : ItemFilterBy<List<UUID>> {
         value: List<UUID>?,
         filter: GetItemsFilter,
     ): GetItemsFilter = filter.copy(studios = value)
+}
+
+data object AudioLanguageFilter : ItemFilterBy<List<String>> {
+    override val stringRes: Int = R.string.audio_language
+
+    override val supportMultiple: Boolean = true
+
+    override fun get(filter: GetItemsFilter): List<String>? = filter.audioLanguages
+
+    override fun set(
+        value: List<String>?,
+        filter: GetItemsFilter,
+    ): GetItemsFilter = filter.copy(audioLanguages = value)
+}
+
+data object SubtitleLanguageFilter : ItemFilterBy<List<String>> {
+    override val stringRes: Int = R.string.subtitle_language
+
+    override val supportMultiple: Boolean = true
+
+    override fun get(filter: GetItemsFilter): List<String>? = filter.subtitleLanguages
+
+    override fun set(
+        value: List<String>?,
+        filter: GetItemsFilter,
+    ): GetItemsFilter = filter.copy(subtitleLanguages = value)
 }

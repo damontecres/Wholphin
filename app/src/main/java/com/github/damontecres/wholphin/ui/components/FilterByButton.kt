@@ -38,6 +38,7 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.surfaceColorAtElevation
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.api.seerr.model.TvShowStatus
+import com.github.damontecres.wholphin.data.filter.AudioLanguageFilter
 import com.github.damontecres.wholphin.data.filter.CommunityRatingFilter
 import com.github.damontecres.wholphin.data.filter.DecadeFilter
 import com.github.damontecres.wholphin.data.filter.DiscoverFilter
@@ -59,6 +60,7 @@ import com.github.damontecres.wholphin.data.filter.ItemFilterBy
 import com.github.damontecres.wholphin.data.filter.OfficialRatingFilter
 import com.github.damontecres.wholphin.data.filter.PlayedFilter
 import com.github.damontecres.wholphin.data.filter.StudioFilter
+import com.github.damontecres.wholphin.data.filter.SubtitleLanguageFilter
 import com.github.damontecres.wholphin.data.filter.VideoTypeFilter
 import com.github.damontecres.wholphin.data.filter.YearFilter
 import com.github.damontecres.wholphin.data.model.GetItemsFilter
@@ -601,6 +603,7 @@ fun DiscoverFilterByButton(
     }
 }
 
+@Suppress("UNCHECKED_CAST")
 @Composable
 fun FilterOptionTitle(
     filterOption: FilterBy<*, *>,
@@ -622,6 +625,7 @@ fun FilterOptionTitle(
     }
 }
 
+@Suppress("UNCHECKED_CAST")
 fun isFilterOptionSelected(
     filterOption: ItemFilterBy<*>,
     option: FilterValueOption,
@@ -665,8 +669,17 @@ fun isFilterOptionSelected(
         CommunityRatingFilter -> {
             (currentValue as? Int) == option.value
         }
+
+        AudioLanguageFilter,
+        SubtitleLanguageFilter,
+        -> {
+            (currentValue as? List<String>)
+                .orEmpty()
+                .contains(option.value)
+        }
     }
 
+@Suppress("UNCHECKED_CAST")
 fun updateFilter(
     current: GetItemsFilter,
     filterOption: ItemFilterBy<Any>,
@@ -753,6 +766,23 @@ fun updateFilter(
                 value.value as? Int,
                 current,
             )
+        }
+
+        AudioLanguageFilter,
+        SubtitleLanguageFilter,
+        -> {
+            val list = (currentValue as? List<String>).orEmpty()
+            val newValue =
+                list
+                    .toMutableList()
+                    .apply {
+                        if (isSelected) {
+                            remove(value.value.toString())
+                        } else {
+                            add(value.value.toString())
+                        }
+                    }.takeIf { it.isNotEmpty() }
+            filterOption.set(newValue, current)
         }
     }
 
