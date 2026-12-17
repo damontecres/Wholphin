@@ -18,7 +18,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.github.damontecres.wholphin.R
-import com.github.damontecres.wholphin.data.filter.DefaultFilterOptions
+import com.github.damontecres.wholphin.data.filter.DefaultCollectionFilterOptions
 import com.github.damontecres.wholphin.data.filter.FilterValueOption
 import com.github.damontecres.wholphin.data.filter.ItemFilterBy
 import com.github.damontecres.wholphin.data.model.GetItemsFilter
@@ -46,7 +46,7 @@ fun CollectionButtons(
     modifier: Modifier = Modifier,
 ) {
     val sortOptions = MovieSortOptions
-    val filterOptions = DefaultFilterOptions
+    val filterOptions = DefaultCollectionFilterOptions
     val firstFocus = remember { FocusRequester() }
     Row(
         horizontalArrangement = Arrangement.SpaceBetween,

@@ -569,8 +569,12 @@ class CollectionFolderViewModel
 
         override suspend fun getFilterOptionValues(filterOption: ItemFilterBy<*>): List<FilterValueOption> =
             filterOptionCache.getFilterOptionValues(
-                itemId.toUUID(),
-                filterOption,
+                parentId = itemId.toUUID(),
+                includeItemTypes =
+                    state.value.item.successValue?.let {
+                        it.data.collectionType?.baseItemKinds
+                    },
+                filterOption = filterOption,
             )
 
         /**

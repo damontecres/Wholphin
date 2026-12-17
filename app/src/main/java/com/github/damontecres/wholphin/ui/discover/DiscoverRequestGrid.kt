@@ -299,7 +299,7 @@ class DiscoverRequestViewModel
         }
 
         suspend fun getPossibleFilterValues(filter: DiscoverFilterBy<*>): List<FilterValueOption> =
-            filterOptionCache.getFilterOptionValues(null, filter)
+            filterOptionCache.getFilterOptionValues(null, null, filter)
     }
 
 data class DiscoverRequestState(

@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.services
 import android.content.Context
 import com.github.damontecres.wholphin.api.seerr.model.TvShowStatus
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.data.filter.AudioLanguageFilter
 import com.github.damontecres.wholphin.data.filter.CommunityRatingFilter
 import com.github.damontecres.wholphin.data.filter.DecadeFilter
 import com.github.damontecres.wholphin.data.filter.DiscoverFilterBy
@@ -22,6 +23,7 @@ import com.github.damontecres.wholphin.data.filter.GenreFilter
 import com.github.damontecres.wholphin.data.filter.OfficialRatingFilter
 import com.github.damontecres.wholphin.data.filter.PlayedFilter
 import com.github.damontecres.wholphin.data.filter.StudioFilter
+import com.github.damontecres.wholphin.data.filter.SubtitleLanguageFilter
 import com.github.damontecres.wholphin.data.filter.VideoTypeFilter
 import com.github.damontecres.wholphin.data.filter.YearFilter
 import com.github.damontecres.wholphin.services.hilt.IoCoroutineScope
@@ -73,13 +75,14 @@ class FilterOptionCache
          */
         suspend fun getFilterOptionValues(
             parentId: UUID?,
+            includeItemTypes: Collection<BaseItemKind>?,
             filterOption: FilterBy<*, *>,
         ): List<FilterValueOption> {
-            val cacheKey = FilterOptionCacheKey(serverRepository.currentUser?.id, parentId, filterOption)
+            val cacheKey = FilterOptionCacheKey(serverRepository.currentUser?.id, parentId, includeItemTypes, filterOption)
             return try {
                 cache
-                    .getOrPut(cacheKey) { (userId, parentId, filterOption) ->
-                        getFilterOptionValues(userId, parentId, filterOption)
+                    .getOrPut(cacheKey) { (userId, parentId, includeItemTypes, filterOption) ->
+                        getFilterOptionValues(userId, parentId, includeItemTypes, filterOption)
                     }.orEmpty()
             } catch (ex: CancellationException) {
                 throw ex
@@ -93,6 +96,7 @@ class FilterOptionCache
         private suspend fun getFilterOptionValues(
             userId: UUID?,
             parentId: UUID?,
+            includeItemTypes: Collection<BaseItemKind>?,
             filterOption: FilterBy<*, *>,
         ) = when (filterOption) {
             GenreFilter -> {
@@ -189,6 +193,30 @@ class FilterOptionCache
             is DiscoverFilterBy -> {
                 getDiscoverFilterOptionValues(filterOption)
             }
+
+            AudioLanguageFilter,
+            SubtitleLanguageFilter,
+            -> {
+                api.filterApi
+                    .getQueryFilters(
+                        userId = userId,
+                        parentId = parentId,
+                        includeItemTypes = includeItemTypes,
+                    ).content
+                    .let {
+                        when (filterOption) {
+                            AudioLanguageFilter -> it.audioLanguages
+                            SubtitleLanguageFilter -> it.subtitleLanguages
+                        }
+                    }.orEmpty()
+                    .mapNotNull {
+                        if (it.value != null) {
+                            FilterValueOption(it.name ?: it.value!!, it.value)
+                        } else {
+                            null
+                        }
+                    }
+            }
         }
 
         private suspend fun getDiscoverFilterOptionValues(filterOption: DiscoverFilterBy<*>): List<FilterValueOption> {
@@ -265,6 +293,7 @@ class FilterOptionCache
         private data class FilterOptionCacheKey(
             val userId: UUID?,
             val parentId: UUID?,
+            val includeItemTypes: Collection<BaseItemKind>?,
             val filterOption: FilterBy<*, *>,
         )
     }

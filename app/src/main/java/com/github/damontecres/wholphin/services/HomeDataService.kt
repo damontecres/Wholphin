@@ -738,6 +738,7 @@ class HomeDataService
                                     limit = limit,
                                     fields = library.itemFields,
                                 ),
+                                overwriteIncludeTypes = true,
                             )
                         if (usePaging) {
                             ApiRequestPager(
