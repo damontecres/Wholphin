@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.requestFocus
 import androidx.test.core.app.ApplicationProvider
@@ -82,7 +83,9 @@ class SeerrDialogTests {
     fun setup() {
         WholphinDispatchers.configure(TestModule.testDispatcher)
 
-        coEvery { serverRepository.currentUserFlow } returns flow { user(UUID.randomUUID()) }
+        val user = user(UUID.randomUUID())
+        coEvery { serverRepository.currentUserFlow } returns flow { emit(user) }
+        every { serverRepository.currentUser } returns user
         every { api.authenticationApi } returns authenticationApi
     }
 
@@ -90,6 +93,8 @@ class SeerrDialogTests {
     fun tearDown() {
         WholphinDispatchers.reset()
     }
+
+    private val user = user(UUID.randomUUID())
 
     // Compose targets
     private val labelUrl = composeTestRule.onNodeWithText(testStringResource(R.string.url))
@@ -280,13 +285,16 @@ class SeerrDialogTests {
         labelUsername.assertIsNotDisplayed()
         labelPassword.assertIsNotDisplayed()
 
-        composeTestRule.onNodeWithText("Use different username").requestFocus().performClickEnter()
+        composeTestRule
+            .onNodeWithText(testStringResource(R.string.username_or_password))
+            .requestFocus()
+            .performClickEnter()
 
         // Now should show username & password fields
         labelUrl.assertIsDisplayed()
         labelUsername.assertIsDisplayed()
         labelPassword.assertIsDisplayed()
-        composeTestRule.onNodeWithText("Use different username").assertIsNotDisplayed()
+        composeTestRule.onNodeWithText(testStringResource(R.string.quick_connect)).assertIsNotDisplayed()
     }
 
     @Test
@@ -399,7 +407,7 @@ class SeerrDialogTests {
         coEvery { authenticationApi.getQuickConnectEnabled() } returns successResponse(false)
         coEvery {
             seerrServerRepository.testConnection(any(), any(), any(), any())
-        } coAnswers { LoadingState.Success }
+        } just Runs
 
         val url = slot<String>()
         val username = slot<String>()
@@ -466,6 +474,7 @@ class SeerrDialogTests {
         buttonSubmit.assertIsNotEnabled()
 
         editTextUrl.performTextInput("localhost")
+        editTextUsername.performTextClearance()
         editTextUsername.performTextInput("username123")
         editTextPassword.performTextInput("password123")
 
@@ -657,7 +666,7 @@ class SeerrDialogTests {
 
         // URL will be changed
         assertEquals("http://localhost/", url.captured)
-        assertTrue(username.isNull)
+        assertEquals(user.name, username.captured)
         assertTrue(password.isNull)
         assertEquals(SeerrAuthMethod.QUICK_CONNECT, authMethod.captured)
 
@@ -726,12 +735,13 @@ class SeerrDialogTests {
         buttonSubmit.assertIsNotEnabled()
 
         editTextUrl.performTextInput("localhost")
-        editTextUsername.performTextInput("username123")
+        // editTextUsername.performTextInput("username123")
         editTextPassword.performTextInput("password123")
 
         buttonSubmit.requestFocus().performClickEnter()
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
+        buttonSubmit.assertIsNotEnabled()
         textError.assertIsDisplayed()
         val errorText = textError.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
         assertNotNull(errorText)
@@ -739,7 +749,7 @@ class SeerrDialogTests {
 
         coVerify(exactly = 4) {
             // createUrls for 'localhost' should create 4 options
-            seerrServerRepository.testConnection(SeerrAuthMethod.JELLYFIN, any(), "username123", "password123")
+            seerrServerRepository.testConnection(SeerrAuthMethod.JELLYFIN, any(), user.name, "password123")
         }
         coVerify(exactly = 0) { seerrServerRepository.addAndChangeServer(any(), any(), any(), any()) }
         coVerify(exactly = 0) { seerrServerRepository.addAndChangeServer(any(), any()) }
@@ -800,9 +810,10 @@ class SeerrDialogTests {
         textError.assertIsNotDisplayed()
 
         buttonSubmit.assertIsDisplayed()
-        buttonSubmit.assertIsNotEnabled()
+        buttonSubmit.assertIsEnabled()
 
-        editTextUsername.performTextInput("username123")
+        assertEquals(user.name, editTextUsername.semanticTextValue())
+        // editTextUsername.performTextInput("username123")
         editTextPassword.performTextInput("password123")
 
         val enteredUrl = editTextUrl.semanticTextValue()
@@ -812,7 +823,7 @@ class SeerrDialogTests {
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
         coVerify(exactly = 1) {
-            seerrServerRepository.testConnection(SeerrAuthMethod.JELLYFIN, serverUrl, "username123", "password123")
+            seerrServerRepository.testConnection(SeerrAuthMethod.JELLYFIN, serverUrl, user.name, "password123")
         }
         coVerify(exactly = 1) { seerrServerRepository.addAndChangeServer(serverUrl, any(), any(), any()) }
         coVerify(exactly = 0) { seerrServerRepository.addAndChangeServer(any(), any()) }
