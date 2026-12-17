@@ -35,6 +35,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.data.filter.DefaultPlaylistFilterOptions
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.CollectionFolderFilter
 import com.github.damontecres.wholphin.preferences.UserPreferences
@@ -454,6 +455,7 @@ fun PlaylistDetails(
         recursive = false,
         actions = actions,
         sortOptions = PlaylistSortOptions,
+        filterOptions = DefaultPlaylistFilterOptions,
         playEnabled = true,
         defaultViewOptions = playlistDefaultViewOptions,
         viewActions = collectionViewModel,

@@ -72,7 +72,7 @@ val DefaultForStudiosFilterOptions =
         DecadeFilter,
     )
 
-val DefaultPlaylistItemsOptions =
+val DefaultPlaylistFilterOptions =
     listOf(
         PlayedFilter,
         FavoriteFilter,
@@ -81,14 +81,24 @@ val DefaultPlaylistItemsOptions =
         VideoTypeFilter,
         YearFilter,
         DecadeFilter,
-        AudioLanguageFilter,
-        SubtitleLanguageFilter,
+    )
+
+val DefaultCollectionFilterOptions =
+    listOf(
+        PlayedFilter,
+        FavoriteFilter,
+        GenreFilter,
+        CommunityRatingFilter,
+        OfficialRatingFilter,
+        VideoTypeFilter,
+        YearFilter,
+        DecadeFilter,
     )
 
 fun filterOptionsFor(collectionType: CollectionType?) =
     when (collectionType) {
         CollectionType.TVSHOWS -> DefaultTvFilterOptions
-        CollectionType.PLAYLISTS -> DefaultPlaylistItemsOptions
+        CollectionType.PLAYLISTS -> DefaultPlaylistFilterOptions
         else -> DefaultFilterOptions
     }
 
