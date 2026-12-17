@@ -33,7 +33,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
-import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.components.EditTextBox
 import com.github.damontecres.wholphin.ui.components.TextButton
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
@@ -302,7 +301,7 @@ fun AddSeerrServerUsername(
 
         MaybeError(error)
 
-        Button(
+        TextButton(
             onClick = { onSubmit.invoke(url, username, password) },
             enabled =
                 error.isNullOrBlank() && url.isNotNullOrBlank() && username.isNotNullOrBlank() &&
@@ -348,7 +347,7 @@ fun AddSeerrServerQuickConnect(
             focusRequester.tryRequestFocus()
         }
         Text(
-            text = stringResource(R.string.login) + ": $username",
+            text = stringResource(R.string.quick_connect) + ": $username",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
@@ -391,21 +390,12 @@ fun AddSeerrServerQuickConnect(
 
         MaybeError(error)
 
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Button(
-                onClick = { onUseDifferentUser.invoke(url) },
-                enabled =
-                    error.isNullOrBlank() && url.isNotNullOrBlank() &&
-                        status != LoadingState.Loading,
-                modifier = Modifier,
-            ) {
-                Text(text = "Use different username")
-            }
-            Button(
+            TextButton(
                 onClick = { onSubmit.invoke(url) },
                 enabled =
                     error.isNullOrBlank() && url.isNotNullOrBlank() &&
@@ -422,6 +412,13 @@ fun AddSeerrServerQuickConnect(
                     )
                 }
             }
+            TextButton(
+                onClick = { onUseDifferentUser.invoke(url) },
+                enabled = true,
+                modifier = Modifier,
+            ) {
+                Text(text = stringResource(R.string.username_or_password))
+            }
         }
     }
 }
@@ -431,11 +428,11 @@ private fun MaybeError(
     errorMessage: String?,
     modifier: Modifier = Modifier,
 ) {
-    errorMessage?.let {
+    if (errorMessage.isNotNullOrBlank()) {
         Text(
-            text = it,
+            text = errorMessage,
             color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium,
             modifier = modifier.testTag("error_message"),
         )
     }
@@ -463,9 +460,9 @@ private fun AddSeerrServerUsernameQuickConnect() {
             initialUrl = "",
             onSubmit = { },
             onUseDifferentUser = {},
-            username = "test",
-            status = LoadingState.Pending,
-            modifier = Modifier.width(320.dp),
+            username = "testuser",
+            status = LoadingState.Error(message = "Error!"),
+            modifier = Modifier.width(360.dp),
         )
     }
 }

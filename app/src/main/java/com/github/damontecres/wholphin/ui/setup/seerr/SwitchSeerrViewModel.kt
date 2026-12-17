@@ -150,7 +150,7 @@ class SwitchSeerrViewModel
                             seerrServerRepository.addAndChangeServer(
                                 url.toString(),
                                 authMethod,
-                                null,
+                                serverRepository.currentUser?.name,
                                 null,
                             )
                         }

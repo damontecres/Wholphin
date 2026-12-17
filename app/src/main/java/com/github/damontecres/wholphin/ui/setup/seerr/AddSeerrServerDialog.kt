@@ -215,7 +215,7 @@ fun AddSeerServerDialog(
                 AddSeerrServerQuickConnect(
                     initialUrl = initialUrl ?: "",
                     onSubmit = { url ->
-                        onSubmit.invoke(url, currentUsername ?: "", "", auth)
+                        onSubmit.invoke(url, "", "", auth)
                     },
                     onUseDifferentUser = { newUrl ->
                         if (newUrl.isNotNullOrBlank()) initialUrl = newUrl
@@ -224,7 +224,7 @@ fun AddSeerServerDialog(
                     },
                     username = currentUsername ?: "",
                     status = status,
-                    modifier = Modifier.widthIn(min = 320.dp),
+                    modifier = Modifier.widthIn(min = 360.dp),
                 )
             }
         }
