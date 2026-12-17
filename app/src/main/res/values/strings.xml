@@ -492,6 +492,8 @@
     <string name="local">Local</string>
     <string name="play_trailer">Play trailer</string>
     <string name="no_trailers">No trailers</string>
+    <string name="trailer_app">YouTube trailer app</string>
+    <string name="no_trailer_app">No app found to play this trailer</string>
     <string name="clear_track_choices">Clear track choices</string>
     <string name="dts_x">DTS:X</string>
     <string name="dts_hd">DTS:HD</string>
@@ -903,6 +905,7 @@
         <item>@string/dpad_seek_mode_none_summary</item>
     </string-array>
 
+    <string name="blocklist_verb">Blocklist</string>
     <string name="blocklisted">Blocklisted</string>
     <string name="unavailable">Unavailable</string>
     <string name="subtitle_mode">Subtitle mode</string>
