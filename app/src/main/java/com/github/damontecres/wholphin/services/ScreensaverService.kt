@@ -1,15 +1,17 @@
 package com.github.damontecres.wholphin.services
 
 import android.content.Context
+import androidx.annotation.MainThread
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import com.github.damontecres.wholphin.services.hilt.DefaultCoroutineScope
 import com.github.damontecres.wholphin.ui.components.ScreensaverItem
 import com.github.damontecres.wholphin.ui.formatDate
-import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.util.ApiRequestPager
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.GetItemsRequestHandler
@@ -18,18 +20,23 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.cancellable
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
@@ -53,95 +60,69 @@ class ScreensaverService
         private val api: ApiClient,
         private val userPreferencesService: UserPreferencesService,
         private val imageUrlService: ImageUrlService,
-    ) {
+    ) : DefaultLifecycleObserver {
         private val _state = MutableStateFlow(ScreensaverState(false, false, false, false))
         val state: StateFlow<ScreensaverState> = _state
 
         val keepScreenOn = MutableStateFlow(false)
 
+        private val mainScope = scope + WholphinDispatchers.Main.immediate
+        private var startDelay = 0L
+        private var activityStarted = false
         private var waitJob: Job? = null
-        private var dimJob: Job? = null
 
         init {
             userPreferencesService.flow
+                .map { it.appPreferences.interfacePreferences.screensaverPreference }
+                .distinctUntilChanged()
                 .onEach { prefs ->
+                    startDelay = prefs.startDelay
                     _state.update {
-                        val enabled =
-                            prefs.appPreferences.interfacePreferences.screensaverPreference.enabled
-                        keepScreenOnInternal(enabled)
-                        ScreensaverState(
-                            enabled = enabled,
-                            enabledTemp = false,
+                        it.copy(
+                            enabled = prefs.enabled,
+                            dimEnabled = prefs.dimEnabled,
                             active = false,
-                            paused = false,
-                            dimEnabled = prefs.appPreferences.interfacePreferences.screensaverPreference.dimEnabled,
                             dimActive = false,
+                            enabledTemp = false,
                         )
                     }
-                }.launchIn(scope)
+                    keepScreenOn.value = prefs.enabled || state.value.paused
+                    pulse()
+                }.launchIn(mainScope)
         }
 
-        /**
-         * Reset the timer before showing the in-app screensaver
-         */
+        override fun onStart(owner: LifecycleOwner) {
+            activityStarted = true
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            activityStarted = false
+            stop()
+        }
+
+        // Playback can release its keep-screen-on request after the activity has stopped.
+        @MainThread
         fun pulse() {
             waitJob?.cancel()
-            if (_state.value.enabled) {
-//                Timber.v("pulse")
-                _state.update {
-                    if (!it.active) {
-                        it.copy(
-                            active = false,
-                            dimActive = false,
-                        )
-                    } else {
-                        it
+            val current = state.value
+            if (!activityStarted || current.paused || (!current.enabled && !current.dimEnabled)) return
+
+            waitJob =
+                mainScope.launch(ExceptionHandler()) {
+                    delay(startDelay)
+                    _state.update {
+                        if (it.paused) it else it.copy(active = it.enabled, dimActive = it.dimEnabled)
                     }
                 }
-
-                if (!_state.value.paused) {
-                    waitJob =
-                        scope.launch(ExceptionHandler()) {
-                            val startDelay =
-                                userPreferencesService
-                                    .getCurrent()
-                                    .appPreferences.interfacePreferences.screensaverPreference.startDelay.milliseconds
-                            delay(startDelay)
-                            _state.update {
-                                it.copy(
-                                    active = true,
-                                    dimActive = it.dimEnabled,
-                                )
-                            }
-                        }
-                }
-            }
-            dimJob?.cancel()
-            if (_state.value.dimEnabled) {
-                _state.update {
-                    it.copy(dimActive = false)
-                }
-                if (!_state.value.paused) {
-                    dimJob =
-                        scope.launch(ExceptionHandler()) {
-                            val startDelay =
-                                userPreferencesService
-                                    .getCurrent()
-                                    .appPreferences.interfacePreferences.screensaverPreference.startDelay.milliseconds
-                            delay(startDelay)
-                            Timber.v("state dim=%s", _state.value)
-                            _state.update {
-                                it.copy(dimActive = !_state.value.paused)
-                            }
-                        }
-                }
-            }
         }
 
         /**
          * Immediately start the in-app screensaver
          */
+        @MainThread
         fun start() {
+            if (!activityStarted) return
+            waitJob?.cancel()
             _state.update {
                 it.copy(
                     enabledTemp = true,
@@ -154,7 +135,9 @@ class ScreensaverService
         /**
          * Immediately stop the in-app screensaver
          */
-        fun stop(cancelJob: Boolean) {
+        @MainThread
+        fun stop() {
+            waitJob?.cancel()
             _state.update {
                 it.copy(
                     enabledTemp = false,
@@ -162,42 +145,18 @@ class ScreensaverService
                     dimActive = false,
                 )
             }
-            if (cancelJob) {
-                waitJob?.cancel()
-                dimJob?.cancel()
-            }
         }
 
         /**
          * Signal to the OS for keeping the screen on such as during playback or when the in-app screensaver is active
          */
         fun keepScreenOn(keep: Boolean) {
-            scope.launchDefault {
-                val screensaverEnabled = state.value.enabled
-                val dimEnabled = state.value.dimEnabled
-                Timber.d("Keep screen on: %s, screensaverEnabled=%s", keep, screensaverEnabled)
-                if (screensaverEnabled || dimEnabled) {
-                    // Page is requesting to keep screen on, so we don't wait to show the screensaver
-                    _state.update {
-                        it.copy(
-                            active = false,
-                            dimActive = false,
-                            paused = keep,
-                        )
-                    }
-                    if (!keep) {
-                        pulse()
-                    }
-                }
-                if (!screensaverEnabled) {
-                    // If in-app screensaver is not enabled, send keep screen on to the OS
-                    keepScreenOnInternal(keep)
-                }
+            mainScope.launch(ExceptionHandler()) {
+                Timber.d("Keep screen on: %s, screensaverEnabled=%s", keep, state.value.enabled)
+                _state.update { it.copy(active = false, dimActive = false, paused = keep) }
+                keepScreenOn.value = state.value.enabled || keep
+                pulse()
             }
-        }
-
-        private fun keepScreenOnInternal(keep: Boolean) {
-            keepScreenOn.update { keep }
         }
 
         /**
@@ -208,6 +167,8 @@ class ScreensaverService
                 val pager =
                     try {
                         createPager()
+                    } catch (ex: CancellationException) {
+                        throw ex
                     } catch (ex: Exception) {
                         Timber.e(ex, "Error creating pager for screensaver")
                         emit(ScreensaverItem.Error(ex))
@@ -223,7 +184,7 @@ class ScreensaverService
                             .getCurrent()
                             .appPreferences
                             .interfacePreferences.screensaverPreference.duration.milliseconds
-                    while (true) {
+                    while (currentCoroutineContext().isActive) {
                         try {
                             val item = pager.getBlocking(index)
                             Timber.v("Next index=%s, item=%s", index, item?.id)
@@ -245,13 +206,12 @@ class ScreensaverService
                                 val logoUrl = imageUrlService.getItemImageUrl(item, ImageType.LOGO)
                                 if (backdropUrl != null) {
                                     context.imageLoader
-                                        .enqueue(
+                                        .execute(
                                             ImageRequest
                                                 .Builder(context)
                                                 .data(backdropUrl)
                                                 .build(),
-                                        ).job
-                                        .await()
+                                        )
                                     emit(
                                         ScreensaverItem.CurrentItem(
                                             item,
