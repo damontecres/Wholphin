@@ -974,6 +974,17 @@ sealed interface AppPreference<Pref, T> {
                 summary = null,
             )
 
+        val TrailerApp =
+            AppStringPreference<AppPreferences>(
+                title = R.string.trailer_app,
+                defaultValue = "",
+                getter = { it.interfacePreferences.trailerApp },
+                setter = { prefs, value ->
+                    prefs.updateInterfacePreferences { trailerApp = value }
+                },
+                summary = null,
+            )
+
         val ExoPlayerSettings =
             AppDestinationPreference<AppPreferences>(
                 title = R.string.exoplayer_options,
@@ -1352,6 +1363,7 @@ val advancedPreferences =
                         AppPreference.MaxBitrate,
                         AppPreference.RefreshRateSwitching,
                         AppPreference.ResolutionSwitching,
+                        AppPreference.TrailerApp,
                         AppPreference.PlaybackDebugInfo,
                     ),
             ),
