@@ -762,4 +762,9 @@
     </plurals>
     <string name="avc_level">AVC / H.264 等級</string>
     <string name="hevc_level">HEVC / H.265 等級</string>
+    <string name="trailer_app">YouTube 預告片播放程式</string>
+    <string name="no_trailer_app">找不到可播放此預告片的應用程式</string>
+    <string name="blocklist_verb">封鎖清單</string>
+    <string name="direct_stream">直接串流</string>
+    <string name="direct_play">直接</string>
 </resources>
