@@ -14,17 +14,16 @@ import io.github.peerless2012.ass.media.AssHandler
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 
 data class PlaybackState(
-    val loading: LoadingState = LoadingState.Loading,
+    val playbackError: LoadingState = LoadingState.Loading,
     val currentMediaInfo: CurrentMediaInfo = CurrentMediaInfo.EMPTY,
     val currentPlayback: CurrentPlayback? = null,
     val currentItemPlayback: ItemPlayback? = null,
-    val currentSegment: MediaSegmentState? = null,
-    val analyticsState: AnalyticsState = AnalyticsState(),
     val subtitleCues: List<Cue> = emptyList(),
-    val nextUp: BaseItem? = null,
     val playlistIndex: Int = 0,
     val playlist: Playlist = Playlist(emptyList()),
     val maxBitrate: Long = -1L,
+    val playerBackend: PlayerBackend = PlayerBackend.EXO_PLAYER,
+    val forceTranscoding: Boolean = false,
 ) {
     val hasNext: Boolean get() = (playlistIndex + 1) < playlist.items.size
     val hasPrevious: Boolean get() = playlistIndex > 0
@@ -59,4 +58,14 @@ data class AnalyticsState(
 data class SubtitleSearchState(
     val status: SubtitleSearchStatus = SubtitleSearchStatus.Inactive,
     val language: String = Locale.current.language,
+)
+
+data class PlaybackPageState(
+    val playbackState: PlaybackState,
+    val loading: LoadingState = LoadingState.Loading,
+    val analyticsState: AnalyticsState = AnalyticsState(),
+    val nextUp: BaseItem? = null,
+    val currentSegment: MediaSegmentState? = null,
+    val videoDecoder: String? = null,
+    val audioDecoder: String? = null,
 )

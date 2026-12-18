@@ -17,13 +17,15 @@ import org.jellyfin.sdk.model.extensions.ticks
  * @see CurrentPlayback
  */
 data class CurrentMediaInfo(
-    val sourceId: String?,
+    val source: MediaSourceInfo?,
     val videoStream: SimpleVideoStream?,
     val audioStreams: List<SimpleMediaStream>,
     val subtitleStreams: List<SimpleMediaStream>,
     val chapters: List<Chapter>,
     val trickPlayInfo: TrickplayInfoDto?,
 ) {
+    val sourceId: String? get() = source?.id
+
     companion object {
         val EMPTY = CurrentMediaInfo(null, null, listOf(), listOf(), listOf(), null)
     }
@@ -32,7 +34,7 @@ data class CurrentMediaInfo(
 /**
  * Gets a sorted list of subtitle streams in a [MediaSourceInfo]
  */
-internal fun PlaybackViewModel.getSubtitleStreams(mediaSource: MediaSourceInfo): List<SimpleMediaStream> {
+internal fun PlaybackManager.getSubtitleStreams(mediaSource: MediaSourceInfo): List<SimpleMediaStream> {
     val subtitleLanguagePreference =
         serverRepository.currentUserDto
             ?.configuration
@@ -54,7 +56,7 @@ internal fun PlaybackViewModel.getSubtitleStreams(mediaSource: MediaSourceInfo):
 /**
  * Gets a list of audio streams in a [MediaSourceInfo]
  */
-internal fun PlaybackViewModel.getAudioStreams(mediaSource: MediaSourceInfo): List<SimpleMediaStream> =
+internal fun PlaybackManager.getAudioStreams(mediaSource: MediaSourceInfo): List<SimpleMediaStream> =
     mediaSource.mediaStreams
         ?.filter { it.type == MediaStreamType.AUDIO }
         ?.map {
