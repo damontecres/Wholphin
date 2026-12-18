@@ -53,6 +53,8 @@ data class AnalyticsState(
     val bitrate: String = formatBitrate(0),
     val bitrateEstimate: String = formatBitrate(0),
     val droppedFrames: Int = 0,
+    val videoDecoder: String? = null,
+    val audioDecoder: String? = null,
 )
 
 data class SubtitleSearchState(
@@ -66,6 +68,4 @@ data class PlaybackPageState(
     val analyticsState: AnalyticsState = AnalyticsState(),
     val nextUp: BaseItem? = null,
     val currentSegment: MediaSegmentState? = null,
-    val videoDecoder: String? = null,
-    val audioDecoder: String? = null,
 )

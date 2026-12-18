@@ -45,7 +45,7 @@ sealed interface SubtitleSearchStatus {
 /**
  * Trigger a search for subtitles in the given language for the currently playing media
  */
-fun PlaybackViewModel.searchForSubtitles(language: String? = null) {
+fun PlaybackPageViewModel.searchForSubtitles(language: String? = null) {
     val language =
         language ?: getPreferredLanguage(
             MediaStreamType.SUBTITLE,
@@ -64,7 +64,7 @@ fun PlaybackViewModel.searchForSubtitles(language: String? = null) {
     }
     viewModelScope.launchIO {
         try {
-            state.value.currentPlayback?.itemId?.let { itemId ->
+            state.value.playbackState.currentPlayback?.itemId?.let { itemId ->
                 Timber.v("Searching for remote subtitles for %s", itemId)
                 val results =
                     api.subtitleApi
@@ -89,7 +89,7 @@ fun PlaybackViewModel.searchForSubtitles(language: String? = null) {
 /**
  * Download the remote subtitles and attempt to activate them once complete
  */
-fun PlaybackViewModel.downloadAndSwitchSubtitles(
+fun PlaybackPageViewModel.downloadAndSwitchSubtitles(
     subtitleId: String?,
     wasPlaying: Boolean,
 ) {
@@ -107,7 +107,7 @@ fun PlaybackViewModel.downloadAndSwitchSubtitles(
         subtitleSearchState.update { it.copy(status = SubtitleSearchStatus.Downloading) }
         viewModelScope.launchIO {
             try {
-                state.value.currentPlayback?.let { currentPlayback ->
+                state.value.playbackState.currentPlayback?.let { currentPlayback ->
                     Timber.v(
                         "Downloading remote subtitles for itemId=%s, sourceId=%s: %s",
                         currentPlayback.itemId,
@@ -178,31 +178,32 @@ fun PlaybackViewModel.downloadAndSwitchSubtitles(
                                 // If the new external subtitle track was added before the audio track, need to adjust the audio index as well
                                 Timber.v("New external subtitle, audioIndex=$audioIndex, adding 1")
                                 audioIndex += 1
-                                state.value.currentItemPlayback?.let { currentItemPlayback ->
+                                state.value.playbackState.currentItemPlayback?.let { currentItemPlayback ->
                                     if (currentItemPlayback.audioIndex != TrackIndex.UNSPECIFIED) {
                                         Timber.d("User has a previously saved audio index that needs to be updated")
-                                        saveTrackSelection(audioIndex, MediaStreamType.AUDIO)
+                                        playbackManager.saveTrackSelection(audioIndex, MediaStreamType.AUDIO)
                                     }
                                 }
                             }
-                            saveTrackSelection(newStream.index, MediaStreamType.SUBTITLE)
-                            updateCurrentMedia {
-                                it.copy(
-                                    sourceId = mediaSource.id,
-                                    audioStreams = getAudioStreams(mediaSource),
-                                    subtitleStreams = getSubtitleStreams(mediaSource),
-                                )
-                            }
-                            updateCurrentPlayback {
-                                it?.copy(
-                                    item = currentItem.item,
-                                    mediaSourceInfo = mediaSource,
-                                    audioIndex = audioIndex,
-                                    subtitleIndex = newStream.index,
-                                )
-                            }
+                            playbackManager.saveTrackSelection(newStream.index, MediaStreamType.SUBTITLE)
+                            // TODO
+//                            updateCurrentMedia {
+//                                it.copy(
+//                                    sourceId = mediaSource.id,
+//                                    audioStreams = getAudioStreams(mediaSource),
+//                                    subtitleStreams = getSubtitleStreams(mediaSource),
+//                                )
+//                            }
+//                            updateCurrentPlayback {
+//                                it?.copy(
+//                                    item = currentItem.item,
+//                                    mediaSourceInfo = mediaSource,
+//                                    audioIndex = audioIndex,
+//                                    subtitleIndex = newStream.index,
+//                                )
+//                            }
 
-                            this@downloadAndSwitchSubtitles.changeStreams(
+                            playbackManager.changeStreams(
                                 item = currentItem.item,
                                 sourceId = currentPlayback.mediaSourceInfo.id,
                                 audioIndex = audioIndex,
@@ -235,6 +236,6 @@ fun PlaybackViewModel.downloadAndSwitchSubtitles(
     }
 }
 
-fun PlaybackViewModel.cancelSubtitleSearch() {
+fun PlaybackPageViewModel.cancelSubtitleSearch() {
     subtitleSearchState.update { it.copy(status = SubtitleSearchStatus.Inactive) }
 }

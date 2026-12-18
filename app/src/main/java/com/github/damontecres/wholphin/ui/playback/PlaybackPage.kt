@@ -114,8 +114,8 @@ fun PlaybackPage(
     preferences: UserPreferences,
     destination: Destination,
     modifier: Modifier = Modifier,
-    viewModel: PlaybackViewModel =
-        hiltViewModel<PlaybackViewModel, PlaybackViewModel.Factory>(
+    viewModel: PlaybackPageViewModel =
+        hiltViewModel<PlaybackPageViewModel, PlaybackPageViewModel.Factory>(
             creationCallback = { it.create(destination) },
         ),
 ) {
@@ -156,9 +156,10 @@ fun PlaybackPageContent(
     preferences: UserPreferences,
     destination: Destination,
     modifier: Modifier = Modifier,
-    viewModel: PlaybackViewModel,
+    viewModel: PlaybackPageViewModel,
 ) {
     val state by viewModel.state.collectAsState()
+    val playbackState = state.playbackState
     val subtitleSearchState by viewModel.subtitleSearchState.collectAsState()
     val player = playerInstance.player
     val playerBackend = playerInstance.backend
@@ -185,16 +186,16 @@ fun PlaybackPageContent(
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
     LaunchedEffect(playbackSpeed) { player.setPlaybackSpeed(playbackSpeed) }
 
-    LaunchedEffect(state.currentPlayback?.subtitleDelay) {
+    LaunchedEffect(playbackState.currentPlayback?.subtitleDelay) {
         (player as? MpvPlayer)?.subtitleDelay =
-            state.currentPlayback?.subtitleDelay ?: Duration.ZERO
+            playbackState.currentPlayback?.subtitleDelay ?: Duration.ZERO
     }
 
     val presentationState = rememberPresentationState(player, false)
-    val playbackState by rememberPlayerState(player)
+    val playerState by rememberPlayerState(player)
     var showBuffering by remember { mutableStateOf(false) }
     LaunchedEffect(playbackState) {
-        if (playbackState == PlayerState.BUFFERING) {
+        if (playerState == PlayerState.BUFFERING) {
             // Delay before showing the loading indicator
             // So if buffering is quick, the UI won't flash
             delay(250)
@@ -316,7 +317,7 @@ fun PlaybackPageContent(
 
             PlaybackAction.Previous -> {
                 val pos = player.currentPosition
-                if (pos < player.maxSeekToPreviousPosition && state.hasPrevious) {
+                if (pos < player.maxSeekToPreviousPosition && playbackState.hasPrevious) {
                     viewModel.playPrevious()
                 } else {
                     player.seekToPrevious()
@@ -399,7 +400,7 @@ fun PlaybackPageContent(
                     DpadSeekOverlay(
                         player = player,
                         seekPositionMs = skipPosition,
-                        trickplayInfo = state.currentMediaInfo.trickPlayInfo,
+                        trickplayInfo = playbackState.currentMediaInfo.trickPlayInfo,
                         trickplayUrlFor = viewModel::getTrickplayUrl,
                         modifier =
                             Modifier
@@ -476,12 +477,12 @@ fun PlaybackPageContent(
                         .padding(WindowInsets.systemBars.asPaddingValues())
                         .fillMaxSize()
                         .background(Color.Transparent),
-                item = state.currentPlayback?.item,
+                item = playbackState.currentPlayback?.item,
                 player = player,
                 controllerViewState = controllerViewState,
                 showPlay = playPauseState.showPlay,
                 previousEnabled = true,
-                nextEnabled = state.hasNext,
+                nextEnabled = playbackState.hasNext,
                 seekEnabled = true,
                 seekForward = preferences.appPreferences.playbackPreferences.skipForwardMs.milliseconds,
                 seekBack = preferences.appPreferences.playbackPreferences.skipBackMs.milliseconds,
@@ -490,24 +491,24 @@ fun PlaybackPageContent(
                 onClickPlaybackDialogType = { playbackDialog = it },
                 onSeekBarChange = seekBarState::onValueChange,
                 showDebugInfo = showDebugInfo,
-                currentPlayback = state.currentPlayback,
-                chapters = state.currentMediaInfo.chapters,
-                trickplayInfo = state.currentMediaInfo.trickPlayInfo,
+                currentPlayback = playbackState.currentPlayback,
+                chapters = playbackState.currentMediaInfo.chapters,
+                trickplayInfo = playbackState.currentMediaInfo.trickPlayInfo,
                 trickplayUrlFor = viewModel::getTrickplayUrl,
-                queue = remember(state.playlistIndex, state.playlist) { state.upcomingItems },
+                queue = remember(playbackState.playlistIndex, playbackState.playlist) { playbackState.upcomingItems },
                 onClickPlaylist = viewModel::playItemInPlaylist,
                 currentSegment = state.currentSegment?.segment,
                 showClock = preferences.appPreferences.interfacePreferences.showClock,
                 analyticsState = state.analyticsState,
             )
 
-            var subtitleStyleAppliedForHdr by remember { mutableStateOf(state.currentMediaInfo.videoStream?.hdr == true) }
+            var subtitleStyleAppliedForHdr by remember { mutableStateOf(playbackState.currentMediaInfo.videoStream?.hdr == true) }
             val subtitleSettings =
-                remember(state.currentMediaInfo) {
-                    Timber.v("subtitle choice: ${state.currentMediaInfo.videoStream?.hdr}")
+                remember(playbackState.currentMediaInfo) {
+                    Timber.v("subtitle choice: ${playbackState.currentMediaInfo.videoStream?.hdr}")
                     val useSeparate =
                         preferences.appPreferences.interfacePreferences.subtitlesPreferences.useSeparateHdr
-                    if (useSeparate && state.currentMediaInfo.videoStream?.hdr == true) {
+                    if (useSeparate && playbackState.currentMediaInfo.videoStream?.hdr == true) {
                         preferences.appPreferences.interfacePreferences.hdrSubtitlesPreferences
                     } else {
                         preferences.appPreferences.interfacePreferences.subtitlesPreferences
@@ -519,14 +520,14 @@ fun PlaybackPageContent(
             // Subtitles
             val subtitleMaxSize by animateFloatAsState(if (controllerViewState.controlsVisible) .7f else 1f)
             val isImageSubtitles =
-                remember(state.subtitleCues) { state.subtitleCues.firstOrNull()?.bitmap != null }
+                remember(playbackState.subtitleCues) { playbackState.subtitleCues.firstOrNull()?.bitmap != null }
 
             // Reset cueCount when density changes to force re-applying subtitle style
             var cueCount by remember(density) { mutableIntStateOf(0) }
 
             val subtitleVisible =
                 skipIndicatorDuration == 0L &&
-                    state.currentPlayback?.subtitleIndexEnabled == true &&
+                    playbackState.currentPlayback?.subtitleIndexEnabled == true &&
                     !presentationState.coverSurface
 
             AndroidView(
@@ -551,18 +552,18 @@ fun PlaybackPageContent(
                     }
                 },
                 update = { subtitleView ->
-                    if (subtitleStyleAppliedForHdr != state.currentMediaInfo.videoStream?.hdr) {
+                    if (subtitleStyleAppliedForHdr != playbackState.currentMediaInfo.videoStream?.hdr) {
                         // If the media has switched between SDR & HDR, reapply subtitle settings
                         Timber.v("Switching SDR/HDR, reapplying subtitle style")
                         subtitleSettings.applyTo(subtitleView)
                     }
-                    subtitleView.setCues(state.subtitleCues)
-                    if (state.subtitleCues.size > cueCount) {
+                    subtitleView.setCues(playbackState.subtitleCues)
+                    if (playbackState.subtitleCues.size > cueCount) {
                         Timber.i("Applying subtitle style to SubtitleView")
                         // The output creates a painter for each cue, so need to apply the changes when the number of cues increases
                         Media3SubtitleOverride(subtitleSettings.calculateEdgeSize(density))
                             .apply(subtitleView)
-                        cueCount = state.subtitleCues.size
+                        cueCount = playbackState.subtitleCues.size
                     }
                     subtitleView.children.firstOrNull { it is AssSubtitleView }?.let {
                         (it as? AssSubtitleView)?.apply {
@@ -744,19 +745,19 @@ fun PlaybackPageContent(
             settings =
                 PlaybackSettings(
                     showDebugInfo = showDebugInfo,
-                    audioIndex = state.currentPlayback?.audioIndex,
-                    audioStreams = state.currentMediaInfo.audioStreams,
-                    subtitleIndex = state.currentPlayback?.subtitleIndex,
-                    subtitleStreams = state.currentMediaInfo.subtitleStreams,
+                    audioIndex = playbackState.currentPlayback?.audioIndex,
+                    audioStreams = playbackState.currentMediaInfo.audioStreams,
+                    subtitleIndex = playbackState.currentPlayback?.subtitleIndex,
+                    subtitleStreams = playbackState.currentMediaInfo.subtitleStreams,
                     playbackSpeed = playbackSpeed,
                     contentScale = contentScale,
-                    subtitleDelay = state.currentPlayback?.subtitleDelay ?: Duration.ZERO,
+                    subtitleDelay = playbackState.currentPlayback?.subtitleDelay ?: Duration.ZERO,
                     hasSubtitleDownloadPermission =
                         remember(userDto) { userDto?.policy?.let { it.isAdministrator || it.enableSubtitleManagement } == true },
                     // TODO Passing through audio prevents changing playback speed
                     // See https://github.com/damontecres/Wholphin/issues/164
-                    playbackSpeedEnabled = playerBackend == PlayerBackend.MPV || state.currentPlayback?.audioDecoder != null,
-                    maxBitrate = state.maxBitrate,
+                    playbackSpeedEnabled = playerBackend == PlayerBackend.MPV || state.analyticsState.audioDecoder != null,
+                    maxBitrate = playbackState.maxBitrate,
                 ),
             onDismissRequest = {
                 playbackDialog =

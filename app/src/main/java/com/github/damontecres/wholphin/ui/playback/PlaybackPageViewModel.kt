@@ -90,13 +90,13 @@ import kotlin.time.Duration.Companion.milliseconds
 /**
  * This [ViewModel] is responsible for playing media including moving through playlists (including next up episodes)
  */
-@HiltViewModel(assistedFactory = PlaybackViewModel.Factory::class)
+@HiltViewModel(assistedFactory = PlaybackPageViewModel.Factory::class)
 @OptIn(markerClass = [UnstableApi::class])
 class PlaybackPageViewModel
     @AssistedInject
     constructor(
         @param:ApplicationContext internal val context: Context,
-        private val playbackManager: PlaybackManager,
+        internal val playbackManager: PlaybackManager,
         internal val api: ApiClient,
         val navigationManager: NavigationManager,
         private val playlistCreator: PlaylistCreator,
@@ -119,7 +119,7 @@ class PlaybackPageViewModel
         AnalyticsListener {
         @AssistedFactory
         interface Factory {
-            fun create(destination: Destination): PlaybackViewModel
+            fun create(destination: Destination): PlaybackPageViewModel
         }
 
         val currentPlayer = playbackManager.currentPlayer
@@ -623,7 +623,7 @@ class PlaybackPageViewModel
         }
 
         private fun updateDecoder(
-            decoderName: String,
+            decoderName: String?,
             type: MediaType,
         ) {
             viewModelScope.launchDefault {
@@ -641,10 +641,10 @@ class PlaybackPageViewModel
                     } else {
                         decoderName
                     }
-                _state.update {
+                _state.update { s ->
                     when (type) {
-                        MediaType.VIDEO -> it.copy(videoDecoder = decoderString)
-                        MediaType.AUDIO -> it.copy(audioDecoder = decoderString)
+                        MediaType.VIDEO -> s.copy(analyticsState = s.analyticsState.copy(videoDecoder = decoderString))
+                        MediaType.AUDIO -> s.copy(analyticsState = s.analyticsState.copy(audioDecoder = decoderString))
                         else -> throw IllegalArgumentException("Unsupported type: $type")
                     }
                 }
@@ -666,7 +666,7 @@ class PlaybackPageViewModel
             decoderCounters: DecoderCounters,
         ) {
             Timber.d("onVideoDisabled")
-            _state.update { it.copy(videoDecoder = null) }
+            updateDecoder(null, MediaType.VIDEO)
         }
 
         override fun onVideoInputFormatChanged(
@@ -710,7 +710,7 @@ class PlaybackPageViewModel
             decoderCounters: DecoderCounters,
         ) {
             Timber.d("decoder: onAudioDisabled")
-            _state.update { it.copy(audioDecoder = null) }
+            updateDecoder(null, MediaType.AUDIO)
         }
 
         fun updateSubtitleDelay(delta: Duration) {
