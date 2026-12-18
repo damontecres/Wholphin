@@ -110,6 +110,7 @@ class TestFavoritesViewModel {
             serverReportService = serverReportService,
             filterOptionCache = filterOptionCache,
             rememberedTabService = rememberedTabService,
+            userDataService = mockk(relaxed = true),
             navDrawerService = navDrawerService,
         ).apply {
             setupPossibleTypes()

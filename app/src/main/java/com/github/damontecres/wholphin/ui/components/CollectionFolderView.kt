@@ -51,6 +51,7 @@ import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.ThemeSongPlayer
+import com.github.damontecres.wholphin.services.UserDataService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
 import com.github.damontecres.wholphin.ui.SlimItemFields
@@ -129,6 +130,7 @@ class CollectionFolderViewModel
         val streamChoiceService: StreamChoiceService,
         val serverReportService: ServerReportService,
         private val filterOptionCache: FilterOptionCache,
+        private val userDataService: UserDataService,
         @Assisted val itemId: String,
         @Assisted initialSortAndDirection: SortAndDirection?,
         @Assisted("recursive") private val recursive: Boolean,
@@ -226,6 +228,21 @@ class CollectionFolderViewModel
                     refreshAfterDelete(position, deletedItem.item)
                 }.catch { ex ->
                     Timber.e(ex, "Error refreshing after deleted item")
+                }.launchIn(viewModelScope)
+            // Played state and progress changed elsewhere (detail page, playback): update the cached
+            // items while this page is still in the back stack
+            userDataService.userDataFlow
+                .onEach { update ->
+                    val pager =
+                        (state.value.items as? DataLoadingState.Success)?.data as? ApiRequestPager<*>
+                    // Errors must not end the collection
+                    try {
+                        withContext(WholphinDispatchers.IO) { pager?.applyUserData(update) }
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        Timber.e(ex, "Error applying user data update")
+                    }
                 }.launchIn(viewModelScope)
         }
 

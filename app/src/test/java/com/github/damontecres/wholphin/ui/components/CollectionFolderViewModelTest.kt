@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.data.model.GetItemsFilter
 import com.github.damontecres.wholphin.data.model.GetItemsFilterOverride
 import com.github.damontecres.wholphin.services.DeletedItem
 import com.github.damontecres.wholphin.services.MediaManagementService
+import com.github.damontecres.wholphin.services.UserDataService
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.successQueryResult
 import com.github.damontecres.wholphin.ui.successResponse
@@ -131,6 +132,7 @@ class CollectionFolderViewModelTest {
         streamChoiceService = mockk(relaxed = true),
         serverReportService = mockk(relaxed = true),
         filterOptionCache = mockk(relaxed = true),
+        userDataService = UserDataService(mockApi),
         itemId = libraryId.toString(),
         initialSortAndDirection = sortAndDirection,
         recursive = true,

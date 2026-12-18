@@ -106,6 +106,35 @@ abstract class RequestPager<T>(
         }
     }
 
+    /**
+     * Replace cached items for which [transform] returns a new item, without fetching anything.
+     * Returns the positions of the replaced items.
+     */
+    suspend fun replaceCached(transform: (T) -> T?): List<Int> =
+        mutex.withLock {
+            val changed = mutableListOf<Int>()
+            cachedPages.asMap().forEach { (pageNumber, page) ->
+                page.forEachIndexed { index, item ->
+                    transform(item)?.let {
+                        page[index] = it
+                        changed.add(pageNumber * pageSize + index)
+                    }
+                }
+            }
+            if (changed.isNotEmpty()) {
+                items = ItemList(totalCount, pageSize, cachedPages.asMap())
+            }
+            changed
+        }
+
+    /** Positions of the cached items matching [predicate] */
+    suspend fun cachedPositions(predicate: (T) -> Boolean): List<Int> =
+        mutex.withLock {
+            cachedPages.asMap().flatMap { (pageNumber, page) ->
+                page.indices.filter { predicate(page[it]) }.map { pageNumber * pageSize + it }
+            }
+        }
+
     suspend fun refresh() {
         cachedPages.asMap().keys.forEachIndexed { index, pageNum ->
             if (DEBUG) Timber.v("refresh: pageNum=%s", pageNum)

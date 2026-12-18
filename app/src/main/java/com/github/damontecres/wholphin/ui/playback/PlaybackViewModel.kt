@@ -55,6 +55,7 @@ import com.github.damontecres.wholphin.services.PlaylistCreator
 import com.github.damontecres.wholphin.services.RefreshRateService
 import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.StreamChoiceService
+import com.github.damontecres.wholphin.services.UserDataService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.ui.formatBitrate
 import com.github.damontecres.wholphin.ui.gt
@@ -157,6 +158,7 @@ class PlaybackViewModel
         private val imageUrlService: ImageUrlService,
         private val screensaverService: ScreensaverService,
         private val musicService: MusicService,
+        private val userDataService: UserDataService,
         @Assisted private val destination: Destination,
     ) : ViewModel(),
         Player.Listener,
@@ -830,11 +832,13 @@ class PlaybackViewModel
                         }
 
                         val playbackItemState = PlaybackItemState(playback)
+                        val seriesId = playback.item.data.seriesId
                         val activityListener =
                             TrackActivityPlaybackListener(
                                 api = api,
                                 player = player,
                                 getState = { playbackItemState },
+                                onStopped = { userDataService.refresh(it, seriesId) },
                             )
                         player.addListener(activityListener)
                         this@PlaybackViewModel.activityListener = activityListener
