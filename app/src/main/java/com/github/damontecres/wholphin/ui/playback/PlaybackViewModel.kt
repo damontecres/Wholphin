@@ -127,7 +127,7 @@ import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
 import java.util.Date
 import java.util.UUID
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -193,6 +193,31 @@ class PlaybackViewModel
         private var trackChangeListener: TracksChangedListener? = null
         private val jobs = mutableListOf<Job>()
         private var subscribeJob: Job? = null
+        private val mpvAnalyticsListener =
+            MpvAnalyticsListener(
+                onBitrateUpdate = { bitsPerSecond ->
+                    Timber.v("onBitrateUpdate: %s", bitsPerSecond)
+                    _state.update {
+                        it.copy(
+                            analyticsState =
+                                it.analyticsState.copy(
+                                    bitrate = formatBitrate(bitsPerSecond),
+                                    bitrateEstimate = "N/A",
+                                ),
+                        )
+                    }
+                },
+                onDroppedFrameUpdate = { droppedFrames ->
+                    _state.update {
+                        it.copy(
+                            analyticsState =
+                                it.analyticsState.copy(
+                                    droppedFrames = droppedFrames.toInt(),
+                                ),
+                        )
+                    }
+                },
+            )
 
         private val isPlaylist = destination is Destination.PlaybackList
 
@@ -226,6 +251,12 @@ class PlaybackViewModel
                 this@PlaybackViewModel.trackChangeListener?.let {
                     player.removeListener(it)
                 }
+                try {
+                    mpvAnalyticsListener.release()
+                } catch (ex: Exception) {
+                    Timber.e(ex, "Error releasing mpvAnalyticsListener")
+                }
+
                 player.release()
                 mediaSession?.release()
             }
@@ -459,7 +490,12 @@ class PlaybackViewModel
 
                 // New item, so we can clear the media segment tracker & subtitle cues
                 resetSegmentState()
-                _state.update { it.copy(subtitleCues = emptyList()) }
+                _state.update {
+                    it.copy(
+                        subtitleCues = emptyList(),
+                        analyticsState = AnalyticsState(),
+                    )
+                }
 
                 viewModelScope.launchIO {
                     // Starting playback, so want to invalidate the last played timestamp for this item
@@ -1702,6 +1738,13 @@ class PlaybackViewModel
                         density,
                     )
                 }
+                viewModelScope.launchDefault {
+                    try {
+                        mpvAnalyticsListener.init()
+                    } catch (ex: Exception) {
+                        Timber.e(ex, "Error initializing mpvAnalyticsListener")
+                    }
+                }
             }
         }
 
@@ -1737,8 +1780,8 @@ class PlaybackViewModel
                     it.copy(
                         analyticsState =
                             it.analyticsState.copy(
-                                bitrate = formatBitrate((totalBytesLoaded.toDouble() / (totalLoadTimeMs / 1000.0) * 8).roundToInt()),
-                                bitrateEstimate = formatBitrate(bitrateEstimate.toInt()),
+                                bitrate = formatBitrate((totalBytesLoaded.toDouble() / (totalLoadTimeMs / 1000.0) * 8).roundToLong()),
+                                bitrateEstimate = formatBitrate(bitrateEstimate),
                             ),
                     )
                 }
