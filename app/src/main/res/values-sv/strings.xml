@@ -787,4 +787,8 @@
         <item quantity="other">%1$d flera filter</item>
     </plurals>
     <string name="blocklist_verb">Blockeringslista</string>
+    <string name="trailer_app">YouTube trailerapp</string>
+    <string name="no_trailer_app">Ingen app hittades för att spela upp den här trailern</string>
+    <string name="direct_play">Direkt</string>
+    <string name="direct_stream">Direktström</string>
 </resources>
