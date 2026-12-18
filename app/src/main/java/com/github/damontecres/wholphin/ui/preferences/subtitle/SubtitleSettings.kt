@@ -243,6 +243,22 @@ object SubtitleSettings {
             summarizer = { value -> value?.let { "$it%" } },
         )
 
+    val ImageScale =
+        AppSliderPreference<SubtitlePreferences>(
+            title = R.string.image_subtitle_size,
+            defaultValue = 100,
+            min = 30,
+            max = 100,
+            interval = 10,
+            getter = {
+                it.imageSubtitleScale.toLong()
+            },
+            setter = { prefs, value ->
+                prefs.update { imageSubtitleScale = value.toInt() }
+            },
+            summarizer = { value -> value?.let { "$it%" } },
+        )
+
     val Reset =
         AppClickablePreference<SubtitlePreferences>(
             title = R.string.reset,
@@ -303,6 +319,7 @@ object SubtitleSettings {
                     listOf(
                         Margin,
                         ImageOpacity,
+                        ImageScale,
                         Reset,
                     ),
             ),

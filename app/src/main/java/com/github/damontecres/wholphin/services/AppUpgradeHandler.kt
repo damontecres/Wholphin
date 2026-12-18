@@ -40,6 +40,7 @@ import com.github.damontecres.wholphin.preferences.updateSubtitlePreferences
 import com.github.damontecres.wholphin.ui.preferences.PreferencesViewModel
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings
 import com.github.damontecres.wholphin.ui.preferences.subtitle.shouldEnableSeparateHdrToggle
+import com.github.damontecres.wholphin.ui.preferences.subtitle.update
 import com.github.damontecres.wholphin.ui.setup.seerr.migrateSeerrUrl
 import com.github.damontecres.wholphin.util.Version
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -525,6 +526,16 @@ class AppUpgradeHandler
                                     episodeSeasonNumber = CardPreferences.ShowSeasonNumber.defaultValue
                                     versionsIndicator = CardPreferences.ShowVersions.defaultValue
                                 }.build()
+                    }
+                }
+            }
+
+            if (previous.isEqualOrBefore(Version.fromString("1.1.2-27-g0"))) {
+                val scale = SubtitleSettings.ImageScale.defaultValue.toInt()
+                appPreferences.updateData {
+                    it.updateInterfacePreferences {
+                        subtitlesPreferences = subtitlesPreferences.update { imageSubtitleScale = scale }
+                        hdrSubtitlesPreferences = hdrSubtitlesPreferences.update { imageSubtitleScale = scale }
                     }
                 }
             }

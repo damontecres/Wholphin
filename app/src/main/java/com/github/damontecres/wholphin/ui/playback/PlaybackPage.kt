@@ -96,6 +96,7 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.Media3SubtitleOverride
+import com.github.damontecres.wholphin.util.scaleImageCues
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -520,6 +521,10 @@ fun PlaybackPageContent(
             val subtitleMaxSize by animateFloatAsState(if (controllerViewState.controlsVisible) .7f else 1f)
             val isImageSubtitles =
                 remember(state.subtitleCues) { state.subtitleCues.firstOrNull()?.bitmap != null }
+            val displayedCues =
+                remember(state.subtitleCues, subtitleSettings) {
+                    scaleImageCues(state.subtitleCues, subtitleSettings.imageSubtitleScale / 100f)
+                }
 
             // Reset cueCount when density changes to force re-applying subtitle style
             var cueCount by remember(density) { mutableIntStateOf(0) }
@@ -556,7 +561,7 @@ fun PlaybackPageContent(
                         Timber.v("Switching SDR/HDR, reapplying subtitle style")
                         subtitleSettings.applyTo(subtitleView)
                     }
-                    subtitleView.setCues(state.subtitleCues)
+                    subtitleView.setCues(displayedCues)
                     if (state.subtitleCues.size > cueCount) {
                         Timber.i("Applying subtitle style to SubtitleView")
                         // The output creates a painter for each cue, so need to apply the changes when the number of cues increases
