@@ -69,6 +69,7 @@ enum class SeerrAuthMethod {
     LOCAL,
     JELLYFIN,
     API_KEY,
+    QUICK_CONNECT,
 }
 
 /**
