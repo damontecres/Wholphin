@@ -16,7 +16,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.session.MediaSession
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.size.Size
@@ -28,6 +27,7 @@ import com.github.damontecres.wholphin.data.model.Playlist
 import com.github.damontecres.wholphin.data.model.PlaylistItem
 import com.github.damontecres.wholphin.mpv.MpvPlayer
 import com.github.damontecres.wholphin.preferences.AppPreference
+import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
 import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
 import com.github.damontecres.wholphin.preferences.UserPreferences
@@ -44,6 +44,7 @@ import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.ui.collectLatestIn
+import com.github.damontecres.wholphin.ui.combinePair
 import com.github.damontecres.wholphin.ui.formatBitrate
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
@@ -63,15 +64,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.mediaSegmentApi
-import org.jellyfin.sdk.api.client.extensions.trickPlayApi
 import org.jellyfin.sdk.model.DeviceInfo
 import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.jellyfin.sdk.model.api.MediaType
@@ -124,13 +124,7 @@ class PlaybackPageViewModel
 
         val currentPlayer = playbackManager.currentPlayer
 
-        internal lateinit var player: Player
-
-        private var mediaSession: MediaSession? = null
-
-        // Mutex & Job for changing playlist index
-        private val playlistMutex = Mutex()
-        private var playlistJob: Job? = null
+        internal val player: Player get() = currentPlayer.value!!.player
 
         val controllerViewState =
             ControllerViewState(
@@ -141,11 +135,9 @@ class PlaybackPageViewModel
         private val _state = MutableStateFlow(PlaybackPageState(playbackManager.state.value))
         val state: StateFlow<PlaybackPageState> = _state
 
+        @Deprecated("Use service instead")
         internal lateinit var preferences: UserPreferences
-        internal lateinit var itemId: UUID
-        internal lateinit var currentItem: PlaylistItem
         internal var forceTranscoding: Boolean = false
-//        private var subscribeJob: Job? = null
 
         private val isPlaylist = destination is Destination.PlaybackList
 
@@ -163,8 +155,6 @@ class PlaybackPageViewModel
                     playbackManager.state.collectLatestIn(viewModelScope) { newPlaybackState ->
                         _state.update { it.copy(playbackState = newPlaybackState) }
 
-                        itemId = newPlaybackState.currentItem.id // TODO?
-                        listenForSegments(itemId)
                         // Fetch trickplay if available
                         newPlaybackState.currentMediaInfo.let {
                             val duration = it.source?.runTimeTicks?.ticks
@@ -177,6 +167,19 @@ class PlaybackPageViewModel
                             }
                         }
                     }
+                    playbackManager.currentPlayer.collectLatestIn(viewModelScope) { player ->
+                        _state.update { it.copy(loading = if (player != null) LoadingState.Success else LoadingState.Loading) }
+                    }
+                    playbackManager.state
+                        .map { it.currentItem }
+                        .combinePair(
+                            playbackManager.currentPlayer,
+                        ).collectLatestIn(viewModelScope) { (currentItem, currentPlayer) ->
+                            segmentJob?.cancel()
+                            if (currentItem != null && currentPlayer != null) {
+                                listenForSegments(currentItem.id, currentPlayer.player)
+                            }
+                        }
                     addCloseable {
                         screensaverService.keepScreenOn(false)
                         playbackManager.release()
@@ -220,7 +223,6 @@ class PlaybackPageViewModel
                         throw IllegalArgumentException("Destination not supported: $destination")
                     }
                 }
-            this.itemId = itemId
             val queriedItem = api.libraryApi.getItem(itemId).content
             var playlist =
                 if (queriedItem.type.playable) {
@@ -358,19 +360,14 @@ class PlaybackPageViewModel
                     ?.toUUIDOrNull(),
         ): String? =
             trickPlayInfo?.let {
-                val itemId = currentItem.id
-                return api.trickPlayApi.getTrickplayTileImageUrl(
-                    itemId,
-                    trickPlayInfo.width,
-                    index,
-                    mediaSourceId,
-                )
+                playbackManager.getTrickplayUrl(index, trickPlayInfo, mediaSourceId)
             }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
                 Timber.v("Playback state is STATE_ENDED")
                 viewModelScope.launchDefault {
+                    val currentItem = state.value.playbackState.currentItem
                     when (val nextItem = state.value.playbackState.nextItem()) {
                         is PlaylistItem.Intro -> {
                             Timber.v("Next item is intro, so playing immediately")
@@ -378,7 +375,7 @@ class PlaybackPageViewModel
                         }
 
                         is PlaylistItem.Media -> {
-                            val prefs = preferences.appPreferences.playbackPreferences
+                            val prefs = userPreferencesService.getCurrent().appPreferences.playbackPreferences
                             when {
                                 currentItem is PlaylistItem.Intro -> {
                                     Timber.v("Current item is intro, so playing next up immediately")
@@ -429,11 +426,13 @@ class PlaybackPageViewModel
         /**
          * This sets up a coroutine to periodically check whether the current playback progress is within a media segment (intro, outro, etc)
          */
-        private fun listenForSegments(itemId: UUID) {
-            segmentJob?.cancel()
+        private fun listenForSegments(
+            itemId: UUID,
+            player: Player,
+        ) {
             segmentJob =
                 viewModelScope.launchIO {
-                    val prefs = preferences.appPreferences.playbackPreferences
+                    val prefs = userPreferencesService.getCurrent().appPreferences.playbackPreferences
                     val segments by api.mediaSegmentApi.getItemSegments(itemId)
                     if (segments.items.isNotEmpty()) {
                         while (isActive) {
@@ -446,7 +445,9 @@ class PlaybackPageViewModel
                                         it.type != MediaSegmentType.UNKNOWN && currentTicks >= it.startTicks && currentTicks < it.endTicks
                                     }
                             if (currentSegment != null &&
-                                currentSegment.itemId == this@PlaybackPageViewModel.itemId
+                                currentSegment.itemId ==
+                                state.value.playbackState.currentItem
+                                    ?.id
                             ) {
                                 if (currentSegment.id !=
                                     state.value.currentSegment
@@ -542,8 +543,8 @@ class PlaybackPageViewModel
             lastInteractionDate = Date()
         }
 
-        fun shouldAutoPlayNextUp(): Boolean =
-            preferences.appPreferences.playbackPreferences.let {
+        fun shouldAutoPlayNextUp(appPreferences: AppPreferences): Boolean =
+            appPreferences.playbackPreferences.let {
                 it.autoPlayNext &&
                     if (it.passOutProtectionMs > 0) {
                         (Date().time - lastInteractionDate.time) < it.passOutProtectionMs
@@ -581,7 +582,8 @@ class PlaybackPageViewModel
         override fun onPlayerError(error: PlaybackException) {
             Timber.e(error, "Playback error")
             viewModelScope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
-                val currentPlayback = state.value.playbackState.currentPlayback
+                val playbackState = state.value.playbackState
+                val currentPlayback = playbackState.currentPlayback
                 currentPlayback?.let {
                     when (it.playMethod) {
                         PlayMethod.TRANSCODE -> {
@@ -598,6 +600,7 @@ class PlaybackPageViewModel
 
                         PlayMethod.DIRECT_STREAM, PlayMethod.DIRECT_PLAY -> {
                             Timber.w("Playback error during ${it.playMethod}, falling back to transcoding")
+                            val currentItem = playbackState.currentItem ?: throw IllegalStateException("Nothing is playing")
                             playbackManager.changeStreams(
                                 item = currentItem.item,
                                 sourceId = currentPlayback?.mediaSourceInfo?.id,
@@ -729,7 +732,7 @@ class PlaybackPageViewModel
                 viewModelScope.launchDefault {
                     val configuration = context.resources.configuration
                     val density = Density(context.resources.displayMetrics.density)
-                    preferences.appPreferences.interfacePreferences.subtitlesPreferences.applyToMpv(
+                    userPreferencesService.getCurrent().appPreferences.interfacePreferences.subtitlesPreferences.applyToMpv(
                         configuration,
                         density,
                     )

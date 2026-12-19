@@ -33,7 +33,7 @@ data class PlaybackState(
                 (playlistIndex + 1).coerceAtMost(playlist.items.size),
                 playlist.items.size,
             )
-    val currentItem: PlaylistItem get() = playlist.items[playlistIndex]
+    val currentItem: PlaylistItem? get() = playlist.items.getOrNull(playlistIndex)
 
     fun nextItem(): PlaylistItem? = playlist.items.getOrNull(playlistIndex + 1)
 }

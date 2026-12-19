@@ -199,6 +199,7 @@ class PlaybackManager
                 player.release()
                 mediaSession?.release()
             }
+            currentPlayer.value = null
             jobs.forEach { it.cancel() }
         }
 
@@ -894,9 +895,10 @@ class PlaybackManager
             trackIndex: Int,
             type: MediaStreamType,
         ) {
+            val item = state.value.currentItem?.item ?: throw IllegalStateException("Nothing currently playing")
             val itemPlayback =
                 itemPlaybackRepository.saveTrackSelection(
-                    item = state.value.currentItem.item,
+                    item = item,
                     itemPlayback = state.value.currentItemPlayback,
                     trackIndex = trackIndex,
                     type = type,
@@ -938,7 +940,7 @@ class PlaybackManager
                     ?.toUUIDOrNull(),
         ): String? =
             trickPlayInfo?.let {
-                val itemId = state.value.currentItem.id
+                val itemId = state.value.currentItem?.id ?: return@let null
                 return api.trickPlayApi.getTrickplayTileImageUrl(
                     itemId,
                     trickPlayInfo.width,

@@ -645,7 +645,7 @@ fun PlaybackPageContent(
                     .align(Alignment.BottomCenter),
         ) {
             state.nextUp?.let {
-                var autoPlayEnabled by remember { mutableStateOf(viewModel.shouldAutoPlayNextUp()) }
+                var autoPlayEnabled by remember { mutableStateOf(viewModel.shouldAutoPlayNextUp(preferences.appPreferences)) }
                 var timeLeft by remember {
                     mutableLongStateOf(
                         preferences.appPreferences.playbackPreferences.autoPlayNextDelaySeconds,

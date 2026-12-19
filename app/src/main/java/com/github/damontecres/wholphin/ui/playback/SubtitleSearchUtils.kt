@@ -107,7 +107,8 @@ fun PlaybackPageViewModel.downloadAndSwitchSubtitles(
         subtitleSearchState.update { it.copy(status = SubtitleSearchStatus.Downloading) }
         viewModelScope.launchIO {
             try {
-                state.value.playbackState.currentPlayback?.let { currentPlayback ->
+                val playbackState = state.value.playbackState
+                playbackState.currentPlayback?.let { currentPlayback ->
                     Timber.v(
                         "Downloading remote subtitles for itemId=%s, sourceId=%s: %s",
                         currentPlayback.itemId,
@@ -129,14 +130,15 @@ fun PlaybackPageViewModel.downloadAndSwitchSubtitles(
                     var maxAttempts = 4
 
                     var mediaSource: MediaSourceInfo? = null
+                    var item = playbackState.currentItem ?: return@let
                     // The server triggers a refresh in the background, so query periodically for the item until its updated
                     while (maxAttempts > 0 && subtitleCount == newCount) {
                         maxAttempts--
                         delay(1500.milliseconds)
                         val base =
                             BaseItem(api.libraryApi.getItem(itemId = currentPlayback.itemId).content)
-                        currentItem =
-                            when (currentItem) {
+                        item =
+                            when (item) {
                                 is PlaylistItem.Intro -> PlaylistItem.Intro(base)
                                 is PlaylistItem.Media -> PlaylistItem.Media(base)
                             }
@@ -202,7 +204,7 @@ fun PlaybackPageViewModel.downloadAndSwitchSubtitles(
 //                                    subtitleIndex = newStream.index,
 //                                )
 //                            }
-
+                            val currentItem = playbackState.currentItem ?: throw IllegalStateException("Nothing is playing")
                             playbackManager.changeStreams(
                                 item = currentItem.item,
                                 sourceId = currentPlayback.mediaSourceInfo.id,

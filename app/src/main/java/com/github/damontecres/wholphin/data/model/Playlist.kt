@@ -15,7 +15,7 @@ data class Playlist(
     @Deprecated("Deprecated in Java", level = DeprecationLevel.ERROR)
     override fun <T> toArray(generator: IntFunction<Array<out T?>?>): Array<out T?> = throw UnsupportedOperationException()
 
-    operator fun plus(items: List<PlaylistItem>): Playlist = Playlist(this + items)
+    operator fun plus(items: List<PlaylistItem>): Playlist = Playlist(this.items + items)
 
     companion object {
         const val MAX_SIZE = 100
