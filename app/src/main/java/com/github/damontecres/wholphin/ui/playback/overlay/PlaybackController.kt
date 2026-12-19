@@ -80,6 +80,9 @@ fun PlaybackController(
     onChangeState: (OverlayViewState) -> Unit,
     modifier: Modifier = Modifier,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    onPlayPause: (() -> Unit)? = null,
+    onSeekTo: ((Long) -> Unit)? = null,
+    onSeekBy: ((Long) -> Unit)? = null,
     playMethod: PlayMethod? = null,
 ) {
     Column(
@@ -104,6 +107,9 @@ fun PlaybackController(
             seekBarInteractionSource = seekBarInteractionSource,
             currentSegment = currentSegment,
             modifier = Modifier,
+            onPlayPause = onPlayPause,
+            onSeekTo = onSeekTo,
+            onSeekBy = onSeekBy,
             playMethod = playMethod,
         )
         when (nextState) {
@@ -165,6 +171,9 @@ fun Controller(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    onPlayPause: (() -> Unit)? = null,
+    onSeekTo: ((Long) -> Unit)? = null,
+    onSeekBy: ((Long) -> Unit)? = null,
     playMethod: PlayMethod? = null,
 ) {
     val seekBarFocused by seekBarInteractionSource.collectIsFocusedAsState()
@@ -267,6 +276,9 @@ fun Controller(
             skipBackOnResume = skipBackOnResume,
             currentSegment = currentSegment,
             onClickPlaybackDialogType = onClickPlaybackDialogType,
+            onPlayPause = onPlayPause,
+            onSeekTo = onSeekTo,
+            onSeekBy = onSeekBy,
             playMethod = playMethod,
         )
     }

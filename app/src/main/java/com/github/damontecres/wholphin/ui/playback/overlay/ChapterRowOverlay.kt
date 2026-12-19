@@ -46,6 +46,9 @@ fun ChapterRowOverlay(
     hasNext: Boolean,
     onChangeState: (OverlayViewState) -> Unit,
     modifier: Modifier = Modifier,
+    // Routes chapter seeks through the view model so they are shared with the SyncPlay group;
+    // null falls back to the local player
+    onSeekTo: ((Long) -> Unit)? = null,
 ) {
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val chapterInteractionSources =
@@ -116,7 +119,8 @@ fun ChapterRowOverlay(
                 ChapterCard(
                     chapter = chapter,
                     onClick = {
-                        player.seekTo(chapter.position.inWholeMilliseconds)
+                        onSeekTo?.invoke(chapter.position.inWholeMilliseconds)
+                            ?: player.seekTo(chapter.position.inWholeMilliseconds)
                         controllerViewState.hideControls()
                     },
                     interactionSource = interactionSource,

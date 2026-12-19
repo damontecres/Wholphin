@@ -887,6 +887,8 @@
     <string name="confirm_enable_experimental_title">Enable experimental settings?</string>
     <string name="confirm_enable_experimental_body">Experimental settings may be unstable!\n\n These may removed or changed in any release.</string>
     <string name="video_tunneling">Video tunneling</string>
+    <string name="syncplay">SyncPlay</string>
+    <string name="syncplay_summary">Watch together with other users, with synchronized playback (requires Jellyfin 12)</string>
 
     <string name="d_pad_seek_mode_title">D-Pad seek bar mode</string>
     <string name="dpad_seek_mode_minimal">Minimal</string>
@@ -993,6 +995,22 @@
     <string name="managed_by_server">Managed by server</string>
     <string name="error">Error</string>
     <string name="dolby_vision_invalid">Invalid Dolby Vision</string>
+
+    <string name="syncplay_current_group">Current group</string>
+    <string name="syncplay_create_group">Create group</string>
+    <string name="syncplay_group_default_title">%1$s\'s group</string>
+    <string name="syncplay_join">Join</string>
+    <string name="syncplay_leave">Leave</string>
+    <string name="syncplay_participants">participants</string>
+    <string name="syncplay_no_groups">No groups found</string>
+    <string name="syncplay_state">State</string>
+    <string name="syncplay_state_idle">Idle</string>
+    <string name="syncplay_state_waiting">Waiting</string>
+    <string name="syncplay_state_paused">Paused</string>
+    <string name="syncplay_state_playing">Playing</string>
+    <string name="syncplay_error">SyncPlay error</string>
+    <string name="syncplay_user_joined">%1$s has joined the group.</string>
+    <string name="syncplay_user_left">%1$s has left the group.</string>
     <string name="watch_indicator">Watched indicator</string>
     <string-array name="watch_indicator_types">
         <item>@string/movies_title</item>

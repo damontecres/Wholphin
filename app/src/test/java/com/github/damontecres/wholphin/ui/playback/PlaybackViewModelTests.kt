@@ -34,6 +34,7 @@ import com.github.damontecres.wholphin.services.StreamChoiceReason
 import com.github.damontecres.wholphin.services.StreamChoiceResult
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
+import com.github.damontecres.wholphin.services.syncplay.SyncPlayManager
 import com.github.damontecres.wholphin.test.TestTracks
 import com.github.damontecres.wholphin.test.movie
 import com.github.damontecres.wholphin.test.playlist
@@ -53,6 +54,7 @@ import io.mockk.verify
 import io.mockk.verifyOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -71,6 +73,8 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.MediaSegmentDtoQueryResult
 import org.jellyfin.sdk.model.api.MediaSegmentType
+import org.jellyfin.sdk.model.api.GroupInfoDto
+import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PlaybackInfoResponse
 import org.jellyfin.sdk.model.extensions.inWholeTicks
@@ -113,6 +117,7 @@ class PlaybackViewModelTests {
     private val mockVideosApi = mockk<VideoApi>()
     private val mockMediaSegmentsApi = mockk<MediaSegmentApi>()
     private val mockPlayer = mockk<Player>(relaxed = true)
+    private val mockSyncPlayManager = mockk<SyncPlayManager>(relaxed = true)
 
     fun create(destination: Destination): PlaybackViewModel =
         PlaybackViewModel(
@@ -133,6 +138,7 @@ class PlaybackViewModelTests {
             imageUrlService = mockImageUrlService,
             screensaverService = mockScreensaverService,
             musicService = mockMusicService,
+            syncPlayManager = mockSyncPlayManager,
             destination = destination,
         )
 
@@ -181,6 +187,10 @@ class PlaybackViewModelTests {
         every { mockApi.mediaInfoApi } returns mockMediaInfoApi
         every { mockApi.videoApi } returns mockVideosApi
         every { mockApi.mediaSegmentApi } returns mockMediaSegmentsApi
+
+        every { mockSyncPlayManager.inGroup } returns false
+        every { mockSyncPlayManager.groupInfo } returns MutableStateFlow<GroupInfoDto?>(null)
+        every { mockSyncPlayManager.groupState } returns MutableStateFlow<GroupStateType?>(null)
 
         coEvery { mockMediaInfoApi.getPostedPlaybackInfo(any(), any()) } returns
             successResponse(
@@ -913,4 +923,178 @@ class PlaybackViewModelTests {
                 viewModel.segmentJob?.cancel()
             }
         }
+
+    // region SyncPlay
+
+    @Test
+    fun `Toggle play pause in sync group while playing requests group pause`() =
+        runTest(testDispatcher) {
+            setupForPlaylist()
+            every { mockSyncPlayManager.inGroup } returns true
+            every { mockPlayer.isPlaying } returns true
+
+            val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
+
+            // The group's queue update starts playback, creating the player
+            viewModel.playPlaylistItemAt(0, 0L)
+            testScheduler.advanceUntilIdle()
+
+            viewModel.togglePlayPause()
+
+            verify(exactly = 1) { mockPlayer.pause() }
+            verify(exactly = 1) { mockSyncPlayManager.requestPause() }
+            verify(exactly = 0) { mockSyncPlayManager.requestUnpause() }
+        }
+
+    @Test
+    fun `Toggle play pause in sync group while paused requests group unpause`() =
+        runTest(testDispatcher) {
+            setupForPlaylist()
+            every { mockSyncPlayManager.inGroup } returns true
+            every { mockPlayer.isPlaying } returns false
+
+            val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
+
+            // The group's queue update starts playback, creating the player
+            viewModel.playPlaylistItemAt(0, 0L)
+            testScheduler.advanceUntilIdle()
+
+            viewModel.togglePlayPause()
+
+            verify(exactly = 0) { mockPlayer.pause() }
+            verify(exactly = 0) { mockSyncPlayManager.requestPause() }
+            verify(exactly = 1) { mockSyncPlayManager.requestUnpause() }
+        }
+
+    @Test
+    fun `Toggle play pause outside sync group toggles the player`() =
+        runTest(testDispatcher) {
+            setupForPlaylist()
+            every { mockPlayer.isPlaying } returns true
+
+            val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
+
+            // Util.handlePlayPauseButtonAction decides based on playback state, playWhenReady
+            // and the play/pause command availability
+            every { mockPlayer.playbackState } returns Player.STATE_READY
+            every { mockPlayer.playWhenReady } returns true
+            every { mockPlayer.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) } returns true
+
+            viewModel.togglePlayPause()
+
+            verify(exactly = 1) { mockPlayer.pause() }
+            verify(exactly = 0) { mockSyncPlayManager.requestPause() }
+            verify(exactly = 0) { mockSyncPlayManager.requestUnpause() }
+        }
+
+    @Test
+    fun `Seek in sync group requests group seek`() =
+        runTest(testDispatcher) {
+            setupForPlaylist()
+            every { mockSyncPlayManager.inGroup } returns true
+
+            val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
+
+            viewModel.seekTo(1234L)
+
+            verify(exactly = 0) { mockPlayer.seekTo(any()) }
+            verify(exactly = 1) { mockSyncPlayManager.requestSeek(1234L) }
+        }
+
+    @Test
+    fun `Seek outside sync group seeks locally`() =
+        runTest(testDispatcher) {
+            setupForPlaylist()
+
+            val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
+
+            viewModel.seekTo(1234L)
+
+            verify(exactly = 1) { mockPlayer.seekTo(1234L) }
+            verify(exactly = 0) { mockSyncPlayManager.requestSeek(any()) }
+        }
+
+    @Test
+    fun `Play next in sync group requests group next`() =
+        runTest(testDispatcher) {
+            setupForPlaylist()
+            every { mockSyncPlayManager.inGroup } returns true
+
+            val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
+
+            viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
+
+            Assert.assertEquals(0, viewModel.state.value.playlistIndex)
+            verify(exactly = 0) { mockPlayer.setMediaItem(any(), any<Long>()) }
+            verify(exactly = 1) { mockSyncPlayManager.requestNextItem() }
+            verify(exactly = 0) { mockSyncPlayManager.requestPreviousItem() }
+        }
+
+    @Test
+    fun `Play previous in sync group requests group previous`() =
+        runTest(testDispatcher) {
+            setupForPlaylist()
+            every { mockSyncPlayManager.inGroup } returns true
+
+            val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
+
+            viewModel.playPrevious()
+            testScheduler.advanceUntilIdle()
+
+            Assert.assertEquals(0, viewModel.state.value.playlistIndex)
+            verify(exactly = 0) { mockPlayer.setMediaItem(any(), any<Long>()) }
+            verify(exactly = 0) { mockSyncPlayManager.requestNextItem() }
+            verify(exactly = 1) { mockSyncPlayManager.requestPreviousItem() }
+        }
+
+    @Test
+    fun `Playback started in sync group notifies manager`() =
+        runTest(testDispatcher) {
+            setupForPlaylist()
+            every { mockSyncPlayManager.inGroup } returns true
+
+            val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
+
+            viewModel.onIsPlayingChanged(true)
+
+            verify(exactly = 1) { mockSyncPlayManager.onPlaybackStarted() }
+        }
+
+    @Test
+    fun `Playback ends in sync group with next requests group next`() =
+        runTest(testDispatcher) {
+            setupForPlaylist()
+
+            val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
+
+            every { mockSyncPlayManager.inGroup } returns true
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+
+            Assert.assertTrue(viewModel.state.value.hasNext)
+            verify(exactly = 1) { mockSyncPlayManager.requestNextItem() }
+            verify(exactly = 0) { mockNavigationManager.goBack() }
+        }
+
+    @Test
+    fun `Playback ends in sync group without next goes back`() =
+        runTest(testDispatcher) {
+            setupForPlaylist()
+
+            val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
+            viewModel.playNextUp()
+            viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
+            Assert.assertFalse(viewModel.state.value.hasNext)
+
+            every { mockSyncPlayManager.inGroup } returns true
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+
+            verify(exactly = 0) { mockSyncPlayManager.requestNextItem() }
+            verify(exactly = 1) { mockNavigationManager.goBack() }
+        }
+
+    // endregion
 }

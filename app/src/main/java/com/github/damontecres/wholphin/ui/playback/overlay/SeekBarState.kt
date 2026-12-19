@@ -20,8 +20,9 @@ import kotlinx.coroutines.flow.debounce
 fun rememberSeekBarState(
     player: Player,
     scope: CoroutineScope,
+    onSeek: (Long) -> Unit = { player.seekTo(it) },
 ): SeekBarState {
-    val seekBarState = remember(player) { SeekBarState(player, scope) }
+    val seekBarState = remember(player) { SeekBarState(player, scope) { onSeek(it) } }
     LaunchedEffect(player) {
         seekBarState.observe()
     }
@@ -32,6 +33,7 @@ fun rememberSeekBarState(
 class SeekBarState(
     private val player: Player,
     private val scope: CoroutineScope,
+    private val onSeek: (Long) -> Unit,
 ) {
     var isEnabled by mutableStateOf(player.isCommandAvailable(Player.COMMAND_SEEK_FORWARD))
         private set
@@ -48,7 +50,7 @@ class SeekBarState(
             .consumeAsFlow()
             .debounce { 750L }
             .collect {
-                player.seekTo(it)
+                onSeek(it)
             }
     }
 

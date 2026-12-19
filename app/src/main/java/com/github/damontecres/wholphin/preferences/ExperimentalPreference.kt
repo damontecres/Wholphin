@@ -70,6 +70,17 @@ object ExperimentalPreference {
             summary = R.string.direct_play_invalid_dovi_summary,
         )
 
+    val SyncPlay =
+        AppSwitchPreference<AppPreferences>(
+            title = R.string.syncplay,
+            defaultValue = false,
+            getter = { it.experimentalPreferences.syncPlayEnabled },
+            setter = { prefs, value ->
+                prefs.updateExperimentalPreferences { syncPlayEnabled = value }
+            },
+            summary = R.string.syncplay_summary,
+        )
+
     val PreferAc3ForSurround =
         AppSwitchPreference<AppPreferences>(
             title = R.string.prefer_ac3_for_surround,
@@ -119,6 +130,7 @@ val experimentalPreferences =
                         ExperimentalPreference.DirectPlayInvalidDolbyVision,
                         ExperimentalPreference.PreferAc3ForSurround,
                         ExperimentalPreference.DisableAudioOffload,
+                        ExperimentalPreference.SyncPlay,
                     ),
             ),
         )
