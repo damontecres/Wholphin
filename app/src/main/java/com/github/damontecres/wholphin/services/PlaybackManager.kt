@@ -1,4 +1,4 @@
-package com.github.damontecres.wholphin.ui.playback
+package com.github.damontecres.wholphin.services
 
 import android.content.Context
 import android.widget.Toast
@@ -30,19 +30,25 @@ import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.preferences.enabled
-import com.github.damontecres.wholphin.services.DatePlayedService
-import com.github.damontecres.wholphin.services.DeviceProfileService
-import com.github.damontecres.wholphin.services.ImageUrlService
-import com.github.damontecres.wholphin.services.MusicService
-import com.github.damontecres.wholphin.services.PlayerFactory
-import com.github.damontecres.wholphin.services.StreamChoiceService
-import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.hilt.DefaultDispatcher
 import com.github.damontecres.wholphin.ui.gt
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.onMain
+import com.github.damontecres.wholphin.ui.playback.CurrentMediaInfo
+import com.github.damontecres.wholphin.ui.playback.CurrentPlayback
+import com.github.damontecres.wholphin.ui.playback.MediaSessionPlayer
+import com.github.damontecres.wholphin.ui.playback.PlaybackState
+import com.github.damontecres.wholphin.ui.playback.PlayerInstance
+import com.github.damontecres.wholphin.ui.playback.SimpleVideoStream
+import com.github.damontecres.wholphin.ui.playback.TrackSelectionUtils
+import com.github.damontecres.wholphin.ui.playback.TracksChangedListener
+import com.github.damontecres.wholphin.ui.playback.externalSubtitlesCount
+import com.github.damontecres.wholphin.ui.playback.findExternalSubtitle
+import com.github.damontecres.wholphin.ui.playback.getAudioStreams
+import com.github.damontecres.wholphin.ui.playback.getSubtitleStreams
+import com.github.damontecres.wholphin.ui.playback.toMediaMetadata
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.applyToMpv
 import com.github.damontecres.wholphin.ui.seekBack
 import com.github.damontecres.wholphin.ui.seekForward
@@ -247,7 +253,9 @@ class PlaybackManager
                 PlaybackState(
                     maxBitrate = maxBitrate,
                     playlist = playlist,
-                    playerBackend = backend ?: preferences.appPreferences.playbackPreferences.playerBackend,
+                    playerBackend =
+                        backend
+                            ?: preferences.appPreferences.playbackPreferences.playerBackend,
                     forceTranscoding = forceTranscoding,
                 )
             }
