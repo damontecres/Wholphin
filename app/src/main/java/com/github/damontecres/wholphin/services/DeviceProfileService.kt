@@ -2,7 +2,6 @@ package com.github.damontecres.wholphin.services
 
 import android.content.Context
 import com.github.damontecres.wholphin.preferences.AppPreferences
-import com.github.damontecres.wholphin.preferences.AssPlaybackMode
 import com.github.damontecres.wholphin.preferences.ExperimentalPreferences
 import com.github.damontecres.wholphin.preferences.HdrFormat
 import com.github.damontecres.wholphin.preferences.HdrOverrideMode
@@ -61,11 +60,7 @@ class DeviceProfileService
                             createDeviceProfile(
                                 mediaTest = mediaCodecCapabilitiesTest,
                                 maxBitrate = newConfig.maxBitrate,
-                                isAC3Enabled = newConfig.overrides.ac3Supported,
-                                downMixAudio = newConfig.overrides.downmixStereo,
-                                assDirectPlay = newConfig.overrides.assPlaybackMode != AssPlaybackMode.ASS_TRANSCODE,
-                                pgsDirectPlay = newConfig.overrides.directPlayPgs,
-                                decodeAv1 = prefs.overrides.decodeAv1,
+                                overrides = newConfig.overrides,
                                 preferAc3ForSurround = appPrefs.experimentalPreferences.enabled { preferAc3Surround },
                                 forceEnabledHdr =
                                     buildSet {
@@ -84,7 +79,6 @@ class DeviceProfileService
                                 directPlayInvalidDolbyVision =
                                     appPrefs.experimentalPreferences.enabled { directPlayInvalidDolbyVision },
                                 jellyfinTenEleven = newConfig.jellyfinTenEleven,
-                                maxResolution = newConfig.overrides.maxResolution,
                             )
                     }
                     this@DeviceProfileService.deviceProfile!!

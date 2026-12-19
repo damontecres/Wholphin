@@ -7,7 +7,10 @@ private fun Provider<String>.getInt() = get().toInt()
 android {
     namespace = "com.github.damontecres.wholphin.mpv"
     compileSdk {
-        version = release(libs.versions.compileSdk.getInt())
+        version =
+            release(libs.versions.compileSdk.getInt()) {
+                minorApiLevel = libs.versions.compileSdkMinor.getInt()
+            }
     }
 
     defaultConfig {

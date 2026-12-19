@@ -166,6 +166,7 @@
     <string name="season_episode_number_padded_range">S%1$02dE%2$02d-E%3$02d</string>
     <string name="episode_number_short">E%1$d</string>
     <string name="season_number">Season %1$d</string>
+    <string name="season_number_short">S%1$d</string>
     <string name="tv_shows_title">TV Shows</string>
     <string name="ui_interface">Interface</string>
     <string name="unknown">Unknown</string>
@@ -491,6 +492,8 @@
     <string name="local">Local</string>
     <string name="play_trailer">Play trailer</string>
     <string name="no_trailers">No trailers</string>
+    <string name="trailer_app">YouTube trailer app</string>
+    <string name="no_trailer_app">No app found to play this trailer</string>
     <string name="clear_track_choices">Clear track choices</string>
     <string name="dts_x">DTS:X</string>
     <string name="dts_hd">DTS:HD</string>
@@ -904,6 +907,7 @@
         <item>@string/dpad_seek_mode_none_summary</item>
     </string-array>
 
+    <string name="blocklist_verb">Blocklist</string>
     <string name="blocklisted">Blocklisted</string>
     <string name="unavailable">Unavailable</string>
     <string name="subtitle_mode">Subtitle mode</string>
@@ -1007,4 +1011,69 @@
     <string name="syncplay_error">SyncPlay error</string>
     <string name="syncplay_user_joined">%1$s has joined the group.</string>
     <string name="syncplay_user_left">%1$s has left the group.</string>
+    <string name="watch_indicator">Watched indicator</string>
+    <string-array name="watch_indicator_types">
+        <item>@string/movies_title</item>
+        <item>@string/episodes</item>
+        <item>@string/tv_seasons</item>
+        <item>@string/tv_shows_title</item>
+        <item>@string/collections</item>
+        <item>@string/playlists</item>
+        <item>@string/other_extras_title</item>
+    </string-array>
+    <string-array name="watch_progress_subtitles">
+        <item>@string/in_progress</item>
+        <item>@string/in_progress</item>
+        <item /> <!-- Intentionally blank -->
+        <item /> <!-- Intentionally blank -->
+        <item /> <!-- Intentionally blank -->
+        <item /> <!-- Intentionally blank -->
+        <item /> <!-- Intentionally blank -->
+    </string-array>
+    <string name="watch_progress">Watched progress</string>
+    <string name="unwatched_count">Unwatched count</string>
+    <string name="card_customization">Card customization</string>
+    <string name="episode_number_text">Episode number</string>
+    <string name="season_number_text">Season number</string>
+    <string name="versions_title">Versions</string>
+    <string name="unwatched">Unwatched</string>
+    <string name="level_4_0">4.0</string>
+    <string name="level_4_1">4.1</string>
+    <string name="level_4_2">4.2</string>
+    <string name="level_5_0">5.0</string>
+    <string name="level_5_1">5.1</string>
+    <string name="level_5_2">5.2</string>
+    <string name="level_6_0">6.0</string>
+    <string name="level_6_1">6.1</string>
+    <string name="level_6_2">6.2</string>
+    <string-array name="avc_levels">
+        <item>@string/level_4_0</item>
+        <item>@string/level_4_1</item>
+        <item>@string/level_4_2</item>
+        <item>@string/level_5_0</item>
+        <item>@string/level_5_1</item>
+        <item>@string/level_5_2</item>
+        <item>@string/level_6_0</item>
+        <item>@string/level_6_1</item>
+        <item>@string/level_6_2</item>
+    </string-array>
+    <string-array name="hevc_levels">
+        <item>@string/level_4_0</item>
+        <item>@string/level_4_1</item>
+        <item>@string/level_5_0</item>
+        <item>@string/level_5_1</item>
+        <item>@string/level_5_2</item>
+        <item>@string/level_6_0</item>
+        <item>@string/level_6_1</item>
+        <item>@string/level_6_2</item>
+    </string-array>
+    <string name="avc_level">AVC / H.264 Level</string>
+    <string name="hevc_level">HEVC / H.265 Level</string>
+    <plurals name="filters">
+        <item quantity="zero">%1$d Filters</item>
+        <item quantity="one">%1$d Filter</item>
+        <item quantity="other">%1$d Filters</item>
+    </plurals>
+    <string name="direct_play">Direct</string>
+    <string name="direct_stream">Direct Stream</string>
 </resources>
