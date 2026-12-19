@@ -10,7 +10,6 @@ import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Format
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderCounters
@@ -19,7 +18,6 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.size.Size
-import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
@@ -31,17 +29,12 @@ import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
 import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
 import com.github.damontecres.wholphin.preferences.UserPreferences
-import com.github.damontecres.wholphin.services.DatePlayedService
-import com.github.damontecres.wholphin.services.DeviceProfileService
-import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
-import com.github.damontecres.wholphin.services.PlayerFactory
 import com.github.damontecres.wholphin.services.PlaylistCreationResult
 import com.github.damontecres.wholphin.services.PlaylistCreator
 import com.github.damontecres.wholphin.services.RefreshRateService
 import com.github.damontecres.wholphin.services.ScreensaverService
-import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.ui.collectLatestIn
 import com.github.damontecres.wholphin.ui.combinePair
@@ -65,6 +58,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -72,10 +66,10 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.mediaSegmentApi
-import org.jellyfin.sdk.model.DeviceInfo
+import org.jellyfin.sdk.api.client.extensions.trickPlayApi
 import org.jellyfin.sdk.model.api.MediaSegmentType
+import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.MediaType
-import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.TrickplayInfoDto
 import org.jellyfin.sdk.model.extensions.inWholeTicks
 import org.jellyfin.sdk.model.extensions.ticks
@@ -95,22 +89,15 @@ import kotlin.time.Duration.Companion.milliseconds
 class PlaybackPageViewModel
     @AssistedInject
     constructor(
+        val navigationManager: NavigationManager,
         @param:ApplicationContext internal val context: Context,
         internal val playbackManager: PlaybackManager,
         internal val api: ApiClient,
-        val navigationManager: NavigationManager,
-        private val playlistCreator: PlaylistCreator,
-        private val itemPlaybackDao: ItemPlaybackDao,
         internal val serverRepository: ServerRepository,
         internal val itemPlaybackRepository: ItemPlaybackRepository,
-        private val playerFactory: PlayerFactory,
-        private val datePlayedService: DatePlayedService,
-        private val deviceInfo: DeviceInfo,
-        private val deviceProfileService: DeviceProfileService,
+        private val playlistCreator: PlaylistCreator,
         private val refreshRateService: RefreshRateService,
-        val streamChoiceService: StreamChoiceService,
         private val userPreferencesService: UserPreferencesService,
-        private val imageUrlService: ImageUrlService,
         private val screensaverService: ScreensaverService,
         private val musicService: MusicService,
         @Assisted private val destination: Destination,
@@ -156,20 +143,37 @@ class PlaybackPageViewModel
                         _state.update { it.copy(playbackState = newPlaybackState) }
 
                         // Fetch trickplay if available
-                        newPlaybackState.currentMediaInfo.let {
-                            val duration = it.source?.runTimeTicks?.ticks
-                            if (it.trickPlayInfo != null && duration != null) {
+                        newPlaybackState.currentMediaInfo.let { media ->
+                            val duration = media.source?.runTimeTicks?.ticks
+                            if (media.trickPlayInfo != null && duration != null) {
                                 prefetchTrickplay(
                                     duration = duration,
-                                    trickplayInfo = it.trickPlayInfo,
-                                    mediaSourceId = it.sourceId?.toUUIDOrNull(),
+                                    trickplayInfo = media.trickPlayInfo,
+                                    mediaSourceId = media.sourceId?.toUUIDOrNull(),
                                 )
                             }
                         }
                     }
+
+                    // Change refresh rate if needed
+                    playbackManager.state.mapNotNull { it.currentMediaInfo.source }.collectLatestIn(viewModelScope) { source ->
+                        userPreferencesService.getCurrent().appPreferences.playbackPreferences.let { prefs ->
+                            source.mediaStreams
+                                ?.firstOrNull { it.type == MediaStreamType.VIDEO }
+                                ?.let { stream ->
+                                    refreshRateService.changeRefreshRate(
+                                        stream = stream,
+                                        switchRefreshRate = prefs.refreshRateSwitching,
+                                        switchResolution = prefs.resolutionSwitching,
+                                    )
+                                }
+                        }
+                    }
+                    // Show player surface once we have a player
                     playbackManager.currentPlayer.collectLatestIn(viewModelScope) { player ->
                         _state.update { it.copy(loading = if (player != null) LoadingState.Success else LoadingState.Loading) }
                     }
+                    // Listen for segments
                     playbackManager.state
                         .map { it.currentItem }
                         .combinePair(
@@ -360,7 +364,15 @@ class PlaybackPageViewModel
                     ?.toUUIDOrNull(),
         ): String? =
             trickPlayInfo?.let {
-                playbackManager.getTrickplayUrl(index, trickPlayInfo, mediaSourceId)
+                val itemId =
+                    state.value.playbackState.currentItem
+                        ?.id ?: return@let null
+                return api.trickPlayApi.getTrickplayTileImageUrl(
+                    itemId,
+                    trickPlayInfo.width,
+                    index,
+                    mediaSourceId,
+                )
             }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -576,48 +588,6 @@ class PlaybackPageViewModel
         fun playItemInPlaylist(item: BaseItem) {
             viewModelScope.launchDefault {
                 playbackManager.playItemInPlaylist(item)
-            }
-        }
-
-        override fun onPlayerError(error: PlaybackException) {
-            Timber.e(error, "Playback error")
-            viewModelScope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
-                val playbackState = state.value.playbackState
-                val currentPlayback = playbackState.currentPlayback
-                currentPlayback?.let {
-                    when (it.playMethod) {
-                        PlayMethod.TRANSCODE -> {
-                            _state.update {
-                                it.copy(
-                                    loading =
-                                        LoadingState.Error(
-                                            "Error during playback",
-                                            error,
-                                        ),
-                                )
-                            }
-                        }
-
-                        PlayMethod.DIRECT_STREAM, PlayMethod.DIRECT_PLAY -> {
-                            Timber.w("Playback error during ${it.playMethod}, falling back to transcoding")
-                            val currentItem = playbackState.currentItem ?: throw IllegalStateException("Nothing is playing")
-                            playbackManager.changeStreams(
-                                item = currentItem.item,
-                                sourceId = currentPlayback?.mediaSourceInfo?.id,
-                                audioIndex = currentPlayback?.audioIndex,
-                                subtitleIndex = currentPlayback?.subtitleIndex,
-                                positionMs = player.currentPosition,
-                                enableDirectPlay = false,
-                                enableDirectStream = false,
-                            )
-                            // TODO
-//                            withContext(WholphinDispatchers.Main) {
-//                                player.prepare()
-//                                player.play()
-//                            }
-                        }
-                    }
-                }
             }
         }
 

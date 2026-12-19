@@ -16,10 +16,6 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.session.MediaSession
-import coil3.imageLoader
-import coil3.request.ImageRequest
-import coil3.size.Size
-import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
@@ -38,11 +34,7 @@ import com.github.damontecres.wholphin.services.DatePlayedService
 import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.MusicService
-import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.PlayerFactory
-import com.github.damontecres.wholphin.services.PlaylistCreator
-import com.github.damontecres.wholphin.services.RefreshRateService
-import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.hilt.DefaultDispatcher
@@ -75,7 +67,7 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.launchIn
@@ -90,7 +82,6 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.sessionApi
-import org.jellyfin.sdk.api.client.extensions.trickPlayApi
 import org.jellyfin.sdk.api.client.extensions.videoApi
 import org.jellyfin.sdk.api.sockets.subscribe
 import org.jellyfin.sdk.model.DeviceInfo
@@ -102,14 +93,10 @@ import org.jellyfin.sdk.model.api.PlaybackInfoDto
 import org.jellyfin.sdk.model.api.PlaystateCommand
 import org.jellyfin.sdk.model.api.PlaystateMessage
 import org.jellyfin.sdk.model.api.PlaystateRequest
-import org.jellyfin.sdk.model.api.TrickplayInfoDto
 import org.jellyfin.sdk.model.api.VideoRange
 import org.jellyfin.sdk.model.api.VideoRangeType
 import org.jellyfin.sdk.model.extensions.ticks
-import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
-import java.util.Date
-import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration
@@ -126,53 +113,37 @@ class PlaybackManager
     constructor(
         @param:ApplicationContext internal val context: Context,
         internal val api: ApiClient,
-        val navigationManager: NavigationManager,
-        private val playlistCreator: PlaylistCreator,
-        private val itemPlaybackDao: ItemPlaybackDao,
         internal val serverRepository: ServerRepository,
         internal val itemPlaybackRepository: ItemPlaybackRepository,
         private val playerFactory: PlayerFactory,
         private val datePlayedService: DatePlayedService,
         private val deviceInfo: DeviceInfo,
         private val deviceProfileService: DeviceProfileService,
-        private val refreshRateService: RefreshRateService,
-        val streamChoiceService: StreamChoiceService,
+        private val streamChoiceService: StreamChoiceService,
         private val userPreferencesService: UserPreferencesService,
         private val imageUrlService: ImageUrlService,
-        private val screensaverService: ScreensaverService,
         private val musicService: MusicService,
         @DefaultDispatcher dispatcher: CoroutineDispatcher,
     ) : Player.Listener {
         private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
-        val currentPlayer = MutableStateFlow<PlayerInstance?>(null)
+        private val _state = MutableStateFlow(PlaybackState())
+        val state = _state.asStateFlow()
+
+        private val _currentPlayer = MutableStateFlow<PlayerInstance?>(null)
+        val currentPlayer = _currentPlayer.asStateFlow()
 
         internal val player: Player get() = currentPlayer.value!!.player
 
         private var mediaSession: MediaSession? = null
 
-        // Mutex & Job for changing playlist index
+        // Mutex for changing playlist index
         private val playlistMutex = Mutex()
-        private var playlistJob: Job? = null
 
-        val controllerViewState =
-            ControllerViewState(
-                AppPreference.ControllerTimeout.defaultValue,
-                true,
-            )
-
-        private val _state = MutableStateFlow(PlaybackState())
-        val state: StateFlow<PlaybackState> = _state
-
-        internal var forceTranscoding: Boolean = false
         private var activityListener: TrackActivityPlaybackListener? = null
         private var trackChangeListener: TracksChangedListener? = null
         private val jobs = mutableListOf<Job>()
         private var subscribeJob: Job? = null
-
-        val subtitleSearchState = MutableStateFlow(SubtitleSearchState())
-
-        val currentUserDto = serverRepository.currentUserDtoFlow
 
         private suspend fun preferences(): UserPreferences = userPreferencesService.getCurrent()
 
@@ -199,7 +170,7 @@ class PlaybackManager
                 player.release()
                 mediaSession?.release()
             }
-            currentPlayer.value = null
+            _currentPlayer.value = null
             jobs.forEach { it.cancel() }
         }
 
@@ -235,7 +206,7 @@ class PlaybackManager
                         playerBackend,
                         appPreferences(),
                     )
-                currentPlayer.update {
+                _currentPlayer.update {
                     PlayerInstance(playerCreation.player, playerBackend, playerCreation.assHandler)
                 }
                 configurePlayer()
@@ -314,7 +285,7 @@ class PlaybackManager
         private suspend fun play(
             playlistItem: PlaylistItem,
             positionMs: Long,
-            forceTranscoding: Boolean = this.forceTranscoding,
+            forceTranscoding: Boolean = state.value.forceTranscoding,
         ): Boolean =
             withContext(WholphinDispatchers.IO) {
                 val item =
@@ -347,7 +318,7 @@ class PlaybackManager
                 // Use the provided playback parameters or else check if the database has some
                 val itemPlayback =
                     serverRepository.currentUser?.let { user ->
-                        itemPlaybackDao.getItem(user, base.id)?.let {
+                        itemPlaybackRepository.getItem(user.rowId, base.id)?.let {
                             Timber.v("Fetched itemPlayback from DB: %s", it)
                             if (it.sourceId != null) {
                                 it
@@ -449,14 +420,17 @@ class PlaybackManager
                         currentPlayback = null,
                     )
                 }
-                updateCurrentMedia {
-                    CurrentMediaInfo(
-                        source = mediaSource,
-                        videoStream = videoStream,
-                        audioStreams = audioStreams,
-                        subtitleStreams = subtitleStreams,
-                        chapters = chapters,
-                        trickPlayInfo = trickPlayInfo,
+                _state.update {
+                    it.copy(
+                        currentMediaInfo =
+                            CurrentMediaInfo(
+                                source = mediaSource,
+                                videoStream = videoStream,
+                                audioStreams = audioStreams,
+                                subtitleStreams = subtitleStreams,
+                                chapters = chapters,
+                                trickPlayInfo = trickPlayInfo,
+                            ),
                     )
                 }
                 withContext(WholphinDispatchers.Main) {
@@ -485,8 +459,8 @@ class PlaybackManager
             audioIndex: Int?,
             subtitleIndex: Int?,
             positionMs: Long = 0,
-            enableDirectPlay: Boolean = !this.forceTranscoding,
-            enableDirectStream: Boolean = !this.forceTranscoding,
+            enableDirectPlay: Boolean = !state.value.forceTranscoding,
+            enableDirectStream: Boolean = !state.value.forceTranscoding,
             maxBitrate: Long = this.state.value.maxBitrate,
         ): Unit =
             withContext(WholphinDispatchers.IO) {
@@ -657,17 +631,6 @@ class PlaybackManager
                             subtitleIndex = subtitleIndex ?: TrackIndex.DISABLED,
                         )
 
-                    appPreferences().playbackPreferences.let { prefs ->
-                        source.mediaStreams
-                            ?.firstOrNull { it.type == MediaStreamType.VIDEO }
-                            ?.let { stream ->
-                                refreshRateService.changeRefreshRate(
-                                    stream = stream,
-                                    switchRefreshRate = prefs.refreshRateSwitching,
-                                    switchResolution = prefs.resolutionSwitching,
-                                )
-                            }
-                    }
                     withContext(WholphinDispatchers.Main) {
                         // TODO, don't need to release & recreate when switching streams
                         this@PlaybackManager.activityListener?.let {
@@ -910,45 +873,6 @@ class PlaybackManager
             }
         }
 
-        private suspend fun prefetchTrickplay(
-            duration: Duration,
-            trickplayInfo: TrickplayInfoDto,
-            mediaSourceId: UUID?,
-        ) {
-            val tilesPerImage = trickplayInfo.tileWidth * trickplayInfo.tileHeight
-            val totalCount =
-                (duration.inWholeMilliseconds / trickplayInfo.interval).toInt() / tilesPerImage + 1
-            (0..<totalCount).forEach {
-                val url = getTrickplayUrl(it, trickplayInfo, mediaSourceId)
-                context.imageLoader.enqueue(
-                    ImageRequest
-                        .Builder(context)
-                        .data(url)
-                        .size(Size.ORIGINAL)
-                        .build(),
-                )
-            }
-        }
-
-        fun getTrickplayUrl(
-            index: Int,
-            trickPlayInfo: TrickplayInfoDto? = state.value.currentMediaInfo.trickPlayInfo,
-            mediaSourceId: UUID? =
-                state.value.currentPlayback
-                    ?.mediaSourceInfo
-                    ?.id
-                    ?.toUUIDOrNull(),
-        ): String? =
-            trickPlayInfo?.let {
-                val itemId = state.value.currentItem?.id ?: return@let null
-                return api.trickPlayApi.getTrickplayTileImageUrl(
-                    itemId,
-                    trickPlayInfo.width,
-                    index,
-                    mediaSourceId,
-                )
-            }
-
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
                 Timber.v("Playback state is STATE_ENDED")
@@ -962,7 +886,7 @@ class PlaybackManager
                     if (it != null && it.playMethod == PlayMethod.TRANSCODE && it.transcodeInfo == null) {
                         try {
                             var transcodeInfo = it.transcodeInfo
-                            while (isActive && transcodeInfo == null) {
+                            while (this@launchIO.isActive && transcodeInfo == null) {
                                 delay(2.seconds)
                                 transcodeInfo =
                                     api.sessionApi
@@ -986,26 +910,6 @@ class PlaybackManager
                         }
                     }
                 }
-            }
-
-        private var lastInteractionDate: Date = Date()
-
-        /**
-         * Tracks interactions with the UI for passout protection
-         */
-        fun reportInteraction() {
-//            Timber.v("reportInteraction")
-            lastInteractionDate = Date()
-        }
-
-        suspend fun shouldAutoPlayNextUp(): Boolean =
-            appPreferences().playbackPreferences.let {
-                it.autoPlayNext &&
-                    if (it.passOutProtectionMs > 0) {
-                        (Date().time - lastInteractionDate.time) < it.passOutProtectionMs
-                    } else {
-                        true
-                    }
             }
 
         suspend fun playNextUp(): Boolean {
@@ -1071,8 +975,8 @@ class PlaybackManager
         override fun onPlayerError(error: PlaybackException) {
             Timber.e(error, "Playback error")
             scope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
-                state.value.currentPlayback?.let {
-                    when (it.playMethod) {
+                state.value.currentPlayback?.let { currentPlayback ->
+                    when (currentPlayback.playMethod) {
                         PlayMethod.TRANSCODE -> {
                             _state.update {
                                 it.copy(
@@ -1086,17 +990,12 @@ class PlaybackManager
                         }
 
                         PlayMethod.DIRECT_STREAM, PlayMethod.DIRECT_PLAY -> {
-                            Timber.w("Playback error during ${it.playMethod}, falling back to transcoding")
-                            val currentPlayback = state.value.currentPlayback
-                            if (currentPlayback == null) {
-                                Timber.w("Playback error, currentPlayback is null")
-                                return@launch
-                            }
+                            Timber.w("Playback error during ${currentPlayback.playMethod}, falling back to transcoding")
                             changeStreams(
                                 item = currentPlayback.item,
-                                sourceId = currentPlayback?.mediaSourceInfo?.id,
-                                audioIndex = currentPlayback?.audioIndex,
-                                subtitleIndex = currentPlayback?.subtitleIndex,
+                                sourceId = currentPlayback.mediaSourceInfo.id,
+                                audioIndex = currentPlayback.audioIndex,
+                                subtitleIndex = currentPlayback.subtitleIndex,
                                 positionMs = player.currentPosition,
                                 enableDirectPlay = false,
                                 enableDirectStream = false,
@@ -1145,8 +1044,8 @@ class PlaybackManager
             withContext(WholphinDispatchers.Main) {
                 when (request.command) {
                     PlaystateCommand.STOP -> {
-                        release()
-                        navigationManager.goBack()
+                        // TODO
+                        player.stop()
                     }
 
                     PlaystateCommand.PAUSE -> {
@@ -1189,16 +1088,6 @@ class PlaybackManager
                 }
             }
 
-        /**
-         * Atomically update [currentMediaInfo]
-         */
-        internal suspend fun updateCurrentMedia(block: (CurrentMediaInfo) -> CurrentMediaInfo) =
-            withContext(WholphinDispatchers.Default) {
-                _state.update {
-                    it.copy(currentMediaInfo = block.invoke(it.currentMediaInfo))
-                }
-            }
-
         private var subtitleDelaySaveJob: Job? = null
 
         fun updateSubtitleDelay(delta: Duration) {
@@ -1211,7 +1100,7 @@ class PlaybackManager
                         scope.launchIO {
                             // Debounce & save
                             state.value.currentItemPlayback?.let { item ->
-                                delay(1500)
+                                delay(1500.milliseconds)
                                 itemPlaybackRepository.saveTrackModifications(
                                     item.itemId,
                                     item.subtitleIndex,
@@ -1240,10 +1129,6 @@ class PlaybackManager
                     }
                 }
             }
-        }
-
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            screensaverService.keepScreenOn(isPlaying)
         }
 
         override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
