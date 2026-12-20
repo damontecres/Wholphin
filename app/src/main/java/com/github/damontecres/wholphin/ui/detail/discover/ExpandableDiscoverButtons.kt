@@ -28,12 +28,14 @@ import kotlin.time.Duration
 fun ExpandableDiscoverButtons(
     canRequest: Boolean,
     canCancel: Boolean,
+    canManageBlocklist: Boolean,
     availability: SeerrAvailability,
     trailers: List<Trailer>?,
     requestOnClick: () -> Unit,
     cancelOnClick: () -> Unit,
     goToOnClick: () -> Unit,
     moreOnClick: () -> Unit,
+    toggleBlocklistOnClick: () -> Unit,
     trailerOnClick: (Trailer) -> Unit,
     buttonOnFocusChanged: (FocusState) -> Unit,
     modifier: Modifier = Modifier,
@@ -63,8 +65,7 @@ fun ExpandableDiscoverButtons(
                 // TODO
                 SeerrAvailability.DELETED -> R.string.delete
 
-                // TODO Blocklist
-                SeerrAvailability.BLOCKLISTED -> R.string.unavailable
+                SeerrAvailability.BLOCKLISTED -> R.string.blocklisted
             }
         val icon =
             when (availability) {
@@ -80,7 +81,6 @@ fun ExpandableDiscoverButtons(
 
                 SeerrAvailability.DELETED -> R.string.fa_video
 
-                // TODO
                 SeerrAvailability.BLOCKLISTED -> R.string.fa_xmark
             }
         item("first") {
@@ -97,7 +97,8 @@ fun ExpandableDiscoverButtons(
                         SeerrAvailability.AVAILABLE,
                         -> true
 
-                        SeerrAvailability.BLOCKLISTED,
+                        SeerrAvailability.BLOCKLISTED -> canManageBlocklist
+
                         SeerrAvailability.DELETED,
                         -> false
                     },
@@ -119,8 +120,11 @@ fun ExpandableDiscoverButtons(
                             goToOnClick.invoke()
                         }
 
+                        SeerrAvailability.BLOCKLISTED -> {
+                            if (canManageBlocklist) toggleBlocklistOnClick.invoke()
+                        }
+
                         SeerrAvailability.DELETED,
-                        SeerrAvailability.BLOCKLISTED,
                         -> {
                             // TODO
                         }
@@ -159,6 +163,23 @@ fun ExpandableDiscoverButtons(
                     },
                     resume = Duration.ZERO,
                     enabled = canCancel,
+                    modifier =
+                        Modifier
+                            .onFocusChanged(buttonOnFocusChanged),
+                )
+            }
+        }
+
+        if (canManageBlocklist && availability != SeerrAvailability.BLOCKLISTED) {
+            item("blocklist") {
+                ExpandableFaButton(
+                    title = R.string.blocklist_verb,
+                    iconStringRes = R.string.fa_xmark,
+                    onClick = {
+                        firstFocus.tryRequestFocus()
+                        toggleBlocklistOnClick.invoke()
+                    },
+                    enabled = canManageBlocklist && availability != SeerrAvailability.BLOCKLISTED,
                     modifier =
                         Modifier
                             .onFocusChanged(buttonOnFocusChanged),
