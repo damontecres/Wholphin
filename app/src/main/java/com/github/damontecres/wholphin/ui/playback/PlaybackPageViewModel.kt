@@ -745,7 +745,7 @@ class PlaybackPageViewModel
         }
 
         override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
-            val player = playbackManager.player
+            val player = playbackManager.currentPlayer.value?.player
             if (availableCommands.contains(Player.COMMAND_PREPARE) && player is MpvPlayer) {
                 // MpvPlayer is initialized, so configure subtitles
                 Timber.i("Applying subtitle config to MPV")

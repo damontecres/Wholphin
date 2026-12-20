@@ -24,6 +24,7 @@ import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.PlaybackManager
 import com.github.damontecres.wholphin.services.PlayerCreation
 import com.github.damontecres.wholphin.services.PlayerFactory
 import com.github.damontecres.wholphin.services.PlaylistCreationResult
@@ -35,12 +36,13 @@ import com.github.damontecres.wholphin.services.StreamChoiceResult
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.test.TestTracks
+import com.github.damontecres.wholphin.test.assertIs
 import com.github.damontecres.wholphin.test.movie
 import com.github.damontecres.wholphin.test.playlist
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.successQueryResult
 import com.github.damontecres.wholphin.ui.successResponse
-import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
 import com.github.damontecres.wholphin.util.reset
@@ -87,7 +89,7 @@ import kotlin.time.Duration.Companion.seconds
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [30])
-class PlaybackViewModelTests {
+class PlaybackPageViewModelTests {
     private val testDispatcher = StandardTestDispatcher()
 
     private val mockContext = mockk<Context>(relaxed = true)
@@ -114,25 +116,36 @@ class PlaybackViewModelTests {
     private val mockMediaSegmentsApi = mockk<MediaSegmentApi>()
     private val mockPlayer = mockk<Player>(relaxed = true)
 
-    fun create(destination: Destination): PlaybackViewModel =
-        PlaybackViewModel(
+    private val playbackManager =
+        PlaybackManager(
             context = mockContext,
             api = mockApi,
-            navigationManager = mockNavigationManager,
-            playlistCreator = mockPlaylistCreator,
-            itemPlaybackDao = mockItemPlaybackDao,
             serverRepository = mockServerRepository,
             itemPlaybackRepository = mockItemPlaybackRepository,
             playerFactory = mockPlayerFactory,
             datePlayedService = mockDatePlayedService,
             deviceInfo = mockDeviceInfo,
             deviceProfileService = mockDeviceProfileService,
-            refreshRateService = mockRefreshRateService,
             streamChoiceService = mockStreamChoiceService,
             userPreferencesService = mockUserPreferencesService,
             imageUrlService = mockImageUrlService,
+            musicService = mockMusicService,
+            dispatcher = testDispatcher,
+        )
+
+    fun create(destination: Destination): PlaybackPageViewModel =
+        PlaybackPageViewModel(
+            context = mockContext,
+            api = mockApi,
+            navigationManager = mockNavigationManager,
+            playlistCreator = mockPlaylistCreator,
+            serverRepository = mockServerRepository,
+            itemPlaybackRepository = mockItemPlaybackRepository,
+            refreshRateService = mockRefreshRateService,
+            userPreferencesService = mockUserPreferencesService,
             screensaverService = mockScreensaverService,
             musicService = mockMusicService,
+            playbackManager = playbackManager,
             destination = destination,
         )
 
@@ -281,7 +294,7 @@ class PlaybackViewModelTests {
      * Throws an exception if the job throws one
      */
     @OptIn(InternalCoroutinesApi::class)
-    private suspend fun TestScope.createViewModel(destination: Destination): PlaybackViewModel {
+    private suspend fun TestScope.createViewModel(destination: Destination): PlaybackPageViewModel {
         val viewModel = create(destination)
         testScheduler.advanceUntilIdle()
         viewModel.initJob.join()
@@ -352,8 +365,8 @@ class PlaybackViewModelTests {
             // Should be playing the intro
             Assert.assertEquals(intro.id.toString(), mediaItem.captured.mediaId)
             val state = viewModel.state.value
-            Assert.assertEquals(LoadingState.Success, state.loading)
-            Assert.assertEquals(mediaSource.id, state.currentMediaInfo.sourceId)
+            assertIs<DataLoadingState.Success<*>>(state.loading)
+            Assert.assertEquals(mediaSource.id, state.playbackState.currentMediaInfo.sourceId)
         }
 
     @Test
@@ -376,10 +389,10 @@ class PlaybackViewModelTests {
             // Should be playing the first intro
             Assert.assertEquals(intro.id.toString(), mediaItem.captured.mediaId)
             val state = viewModel.state.value
-            Assert.assertEquals(LoadingState.Success, state.loading)
-            Assert.assertEquals(mediaSource.id, state.currentMediaInfo.sourceId)
-            val playlist = state.playlist.items
-            Assert.assertEquals(2, playlist.size)
+            assertIs<DataLoadingState.Success<*>>(state.loading)
+            Assert.assertEquals(mediaSource.id, state.playbackState.currentMediaInfo.sourceId)
+            val playlist = state.playbackState.playlist.items
+            Assert.assertEquals(3, playlist.size)
             Assert.assertEquals(intro.id, playlist[0].id)
             Assert.assertEquals(intro2.id, playlist[1].id)
         }
@@ -400,8 +413,8 @@ class PlaybackViewModelTests {
             verify(exactly = 1) { mockPlayer.setMediaItem(capture(mediaItem), any<Long>()) }
             Assert.assertEquals(movie.id.toString(), mediaItem.captured.mediaId)
             viewModel.state.value.also { state ->
-                Assert.assertEquals(LoadingState.Success, state.loading)
-                Assert.assertEquals(mediaSource.id, state.currentMediaInfo.sourceId)
+                assertIs<DataLoadingState.Success<*>>(state.loading)
+                Assert.assertEquals(mediaSource.id, state.playbackState.currentMediaInfo.sourceId)
             }
         }
 
@@ -427,7 +440,7 @@ class PlaybackViewModelTests {
 
             val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
 
-            viewModel.state.value.also { state ->
+            viewModel.state.value.playbackState.also { state ->
                 Assert.assertEquals(playlistItems.items, state.playlist.items)
                 Assert.assertEquals(0, state.playlistIndex)
             }
@@ -435,7 +448,7 @@ class PlaybackViewModelTests {
             viewModel.playNextUp()
             testScheduler.advanceUntilIdle()
 
-            viewModel.state.value.also { state ->
+            viewModel.state.value.playbackState.also { state ->
                 Assert.assertEquals(1, state.playlistIndex)
             }
 
@@ -456,7 +469,7 @@ class PlaybackViewModelTests {
 
             val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
 
-            viewModel.state.value.also { state ->
+            viewModel.state.value.playbackState.also { state ->
                 Assert.assertEquals(playlistItems.items, state.playlist.items)
                 Assert.assertEquals(0, state.playlistIndex)
             }
@@ -466,14 +479,14 @@ class PlaybackViewModelTests {
             viewModel.playNextUp()
             testScheduler.advanceUntilIdle()
 
-            viewModel.state.value.also { state ->
+            viewModel.state.value.playbackState.also { state ->
                 Assert.assertEquals(2, state.playlistIndex)
             }
 
             viewModel.playPrevious()
             testScheduler.advanceUntilIdle()
 
-            viewModel.state.value.also { state ->
+            viewModel.state.value.playbackState.also { state ->
                 Assert.assertEquals(1, state.playlistIndex)
             }
 
@@ -500,8 +513,8 @@ class PlaybackViewModelTests {
             val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
 
             viewModel.state.value.also { state ->
-                Assert.assertEquals(playlistItems.items, state.playlist.items)
-                Assert.assertEquals(0, state.playlistIndex)
+                Assert.assertEquals(playlistItems.items, state.playbackState.playlist.items)
+                Assert.assertEquals(0, state.playbackState.playlistIndex)
                 Assert.assertNull(state.nextUp)
             }
 
@@ -525,8 +538,8 @@ class PlaybackViewModelTests {
             val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
 
             viewModel.state.value.also { state ->
-                Assert.assertEquals(playlistItems.items, state.playlist.items)
-                Assert.assertEquals(0, state.playlistIndex)
+                Assert.assertEquals(playlistItems.items, state.playbackState.playlist.items)
+                Assert.assertEquals(0, state.playbackState.playlistIndex)
                 Assert.assertNull(state.nextUp)
             }
 
@@ -535,7 +548,7 @@ class PlaybackViewModelTests {
 
             viewModel.state.value.also { state ->
                 Assert.assertNull(state.nextUp)
-                Assert.assertTrue(state.hasNext)
+                Assert.assertTrue(state.playbackState.hasNext)
             }
             verify(exactly = 0) { mockNavigationManager.goBack() }
         }
@@ -552,8 +565,8 @@ class PlaybackViewModelTests {
             val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
 
             viewModel.state.value.also { state ->
-                Assert.assertEquals(playlistItems.items, state.playlist.items)
-                Assert.assertEquals(0, state.playlistIndex)
+                Assert.assertEquals(playlistItems.items, state.playbackState.playlist.items)
+                Assert.assertEquals(0, state.playbackState.playlistIndex)
                 Assert.assertNull(state.nextUp)
             }
 
@@ -562,7 +575,7 @@ class PlaybackViewModelTests {
 
             viewModel.state.value.also { state ->
                 Assert.assertNull(state.nextUp)
-                Assert.assertTrue(state.hasNext)
+                Assert.assertTrue(state.playbackState.hasNext)
             }
             verify(exactly = 1) { mockNavigationManager.goBack() }
         }
@@ -579,8 +592,8 @@ class PlaybackViewModelTests {
             val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
 
             viewModel.state.value.also { state ->
-                Assert.assertEquals(playlistItems.items, state.playlist.items)
-                Assert.assertEquals(0, state.playlistIndex)
+                Assert.assertEquals(playlistItems.items, state.playbackState.playlist.items)
+                Assert.assertEquals(0, state.playbackState.playlistIndex)
                 Assert.assertNull(state.nextUp)
             }
             viewModel.playNextUp()
@@ -592,7 +605,7 @@ class PlaybackViewModelTests {
 
             viewModel.state.value.also { state ->
                 Assert.assertNull(state.nextUp)
-                Assert.assertFalse(state.hasNext)
+                Assert.assertFalse(state.playbackState.hasNext)
             }
             verify(exactly = 1) { mockNavigationManager.goBack() }
         }
@@ -615,9 +628,9 @@ class PlaybackViewModelTests {
             viewModel.state.value.also { state ->
                 Assert.assertEquals(
                     listOf(PlaylistItem.Intro(BaseItem(intro))) + playlistItems.items,
-                    state.playlist.items,
+                    state.playbackState.playlist.items,
                 )
-                Assert.assertEquals(0, state.playlistIndex)
+                Assert.assertEquals(0, state.playbackState.playlistIndex)
                 Assert.assertNull(state.nextUp)
             }
 
@@ -625,7 +638,7 @@ class PlaybackViewModelTests {
             testScheduler.advanceUntilIdle()
 
             viewModel.state.value.also { state ->
-                Assert.assertEquals(1, state.playlistIndex)
+                Assert.assertEquals(1, state.playbackState.playlistIndex)
                 Assert.assertNull(state.nextUp)
             }
             verify(exactly = 0) { mockNavigationManager.goBack() }
@@ -649,8 +662,8 @@ class PlaybackViewModelTests {
             val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
 
             viewModel.state.value.also { state ->
-                Assert.assertEquals(playlistItems.items, state.playlist.items)
-                Assert.assertEquals(0, state.playlistIndex)
+                Assert.assertEquals(playlistItems.items, state.playbackState.playlist.items)
+                Assert.assertEquals(0, state.playbackState.playlistIndex)
                 Assert.assertNull(state.nextUp)
             }
 
@@ -658,7 +671,7 @@ class PlaybackViewModelTests {
             testScheduler.advanceUntilIdle()
 
             viewModel.state.value.also { state ->
-                Assert.assertEquals(2, state.playlistIndex)
+                Assert.assertEquals(2, state.playbackState.playlistIndex)
                 Assert.assertNull(state.nextUp)
             }
             val mediaItem = slot<MediaItem>()

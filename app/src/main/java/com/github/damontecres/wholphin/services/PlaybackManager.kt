@@ -127,7 +127,7 @@ class PlaybackManager
         private val _currentPlayer = MutableStateFlow<PlayerInstance?>(null)
         val currentPlayer = _currentPlayer.asStateFlow()
 
-        internal val player: Player get() = currentPlayer.value!!.player
+        private val player: Player get() = currentPlayer.value!!.player
 
         private var mediaSession: MediaSession? = null
 
