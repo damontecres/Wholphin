@@ -515,7 +515,7 @@ class IntentServiceTest {
             assertEquals(itemId, first.itemId)
             assertEquals(itemId, second.itemId)
 
-            coVerify { libraryApi.getItem(itemId) }
+            coVerify { userLibraryApi.getItem(itemId) }
         }
 
     @Test
@@ -542,6 +542,6 @@ class IntentServiceTest {
             assertEquals(itemId, first.itemId)
             assertEquals(itemId, second.itemId)
 
-            coVerify { libraryApi.getItem(itemId) }
+            coVerify { userLibraryApi.getItem(itemId) }
         }
 }
