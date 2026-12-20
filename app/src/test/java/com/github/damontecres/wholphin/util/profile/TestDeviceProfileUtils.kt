@@ -31,10 +31,27 @@ class TestDeviceProfileUtils {
             }.split("|")
             .toSet()
 
+    private fun videoLevelForCodec(
+        profile: DeviceProfile,
+        codec: String,
+        videoProfileContains: String,
+    ): String? =
+        profile.codecProfiles
+            .filter { it.type == CodecType.VIDEO && it.codec == codec }
+            .firstOrNull { codecProfile ->
+                codecProfile.applyConditions.any {
+                    it.property == ProfileConditionValue.VIDEO_PROFILE &&
+                        it.value?.contains(videoProfileContains) == true
+                }
+            }?.conditions
+            ?.firstOrNull { it.property == ProfileConditionValue.VIDEO_LEVEL }
+            ?.value
+
     private fun buildProfile(
         mediaTest: MediaCodecCapabilitiesTest,
         jellyfinTenEleven: Boolean = false,
         decodeAv1: Boolean = false,
+        avcLevel: Int = 0,
         forceEnabledHdr: Set<String> = emptySet(),
         forceDisabledHdr: Set<String> = emptySet(),
         directPlayInvalidDolbyVision: Boolean = false,
@@ -52,6 +69,7 @@ class TestDeviceProfileUtils {
                         directPlayPgs = true
                         this.decodeAv1 = decodeAv1
                         maxResolution = 0
+                        this.avcLevel = avcLevel
                     }.build(),
             jellyfinTenEleven = jellyfinTenEleven,
             preferAc3ForSurround = false,
@@ -167,5 +185,18 @@ class TestDeviceProfileUtils {
                 forceDisabledHdr = setOf(WholphinVideoRangeType.DOVI.serialName),
             )
         Assert.assertTrue(unsupportedRangeTypes(profile, Codec.Video.AV1).contains(WholphinVideoRangeType.DOVI.serialName))
+    }
+
+    @Test
+    fun `Test H264 level uses detected level in Auto mode and allows explicit override to 52`() {
+        val mediaTest = mockk<MediaCodecCapabilitiesTest>(relaxed = true)
+        every { mediaTest.supportsAVC() } returns true
+        every { mediaTest.getAVCMainLevel() } returns AvcLevel.LEVEL_5_1.level
+
+        val autoProfile = buildProfile(mediaTest, avcLevel = 0)
+        Assert.assertEquals("51", videoLevelForCodec(autoProfile, Codec.Video.H264, "main"))
+
+        val overrideProfile = buildProfile(mediaTest, avcLevel = AvcLevel.LEVEL_5_2.level)
+        Assert.assertEquals("52", videoLevelForCodec(overrideProfile, Codec.Video.H264, "main"))
     }
 }
