@@ -779,4 +779,36 @@
     <string name="home_settings_source_web">Client web utente</string>
     <string name="managed_by_server">Gestito dal server</string>
     <string name="chosen_by">Scelto da %1$s</string>
+    <string name="convert_dovi_profile_7">Converti Dolby Vision Profilo 7 in 8.1</string>
+    <string name="convert_dovi_profile_7_summary">Riscrive il Profilo 7 a doppio strato in Profilo 8.1 a singolo strato prima del decoder e lo riproduce in modalità diretta, per i dispositivi il cui decoder supporta il Profilo 8 ma non il Profilo 7</string>
+    <string name="artist_source">Sorgente artista</string>
+    <string name="dolby_vision_invalid">Dolby Vision non valido</string>
+    <string name="season_number_short">S%1$d</string>
+    <string name="direct_play_invalid_dovi">Riproduzione diretta Dolby Vision non conforme</string>
+    <string name="direct_play_invalid_dovi_summary">Riproduzione diretta dei file Dolby Vision contrassegnati come \'DOVIInvalid\' dal server, come profilo 8.6</string>
+    <string name="blocklist_verb">Lista nera</string>
+    <string name="watch_indicator">Indicatore di visione</string>
+    <string name="watch_progress">Progresso di visione</string>
+    <string name="unwatched_count">Conteggio non visti</string>
+    <string name="card_customization">Personalizzazione schede</string>
+    <string name="episode_number_text">Numero episodio</string>
+    <string name="season_number_text">Numero stagione</string>
+    <string name="versions_title">Versioni</string>
+    <string name="level_4_0">4.0</string>
+    <string name="level_4_1">4.1</string>
+    <string name="level_4_2">4.2</string>
+    <string name="level_5_0">5.0</string>
+    <string name="level_5_1">5.1</string>
+    <string name="level_5_2">5.2</string>
+    <string name="level_6_0">6.0</string>
+    <string name="level_6_1">6.1</string>
+    <string name="level_6_2">6.2</string>
+    <string name="unwatched">Non visti</string>
+    <string name="avc_level">Livello AVC / H.264</string>
+    <string name="hevc_level">Livello HEVC / H.265</string>
+    <plurals name="filters">
+        <item quantity="one">%1$d Filtro</item>
+        <item quantity="many">%1$d Filtri</item>
+        <item quantity="other">%1$d Filtri</item>
+    </plurals>
 </resources>
