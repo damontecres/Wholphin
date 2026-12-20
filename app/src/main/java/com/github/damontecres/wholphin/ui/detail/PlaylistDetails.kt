@@ -411,7 +411,7 @@ fun PlaylistDetails(
                         onSendMediaInfo = collectionViewModel::sendReportFor,
                         onDeleteItem = { collectionViewModel.deleteItem(index, item) },
                         onClickAddToQueue = { viewModel.addToQueue(it, 0) },
-                        onClickPlayMusic = addToPlaylistViewModel::playMusic,
+                        onClickPlayMusic = viewModel::play,
                         onShowOverview = {},
                         onChooseVersion = { _, _ -> },
                         onChooseTracks = {},
