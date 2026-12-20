@@ -781,4 +781,6 @@
     <string name="home_settings_source_web">Utilizador do cliente web</string>
     <string name="managed_by_server">Gerido pelo servidor</string>
     <string name="error">Erro</string>
+    <string name="artist_source">Fonte do artista</string>
+    <string name="dolby_vision_invalid">Dolby Vision inválido</string>
 </resources>
