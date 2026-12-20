@@ -12,8 +12,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Format
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import coil3.imageLoader
 import coil3.request.ImageRequest
@@ -38,13 +40,14 @@ import com.github.damontecres.wholphin.services.RefreshRateService
 import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.ui.collectLatestIn
-import com.github.damontecres.wholphin.ui.combinePair
 import com.github.damontecres.wholphin.ui.formatBitrate
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.onMain
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.applyToMpv
+import com.github.damontecres.wholphin.ui.seekBack
+import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
@@ -54,12 +57,18 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -68,9 +77,13 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.mediaSegmentApi
 import org.jellyfin.sdk.api.client.extensions.trickPlayApi
+import org.jellyfin.sdk.api.sockets.subscribe
 import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.MediaType
+import org.jellyfin.sdk.model.api.PlaystateCommand
+import org.jellyfin.sdk.model.api.PlaystateMessage
+import org.jellyfin.sdk.model.api.PlaystateRequest
 import org.jellyfin.sdk.model.api.TrickplayInfoDto
 import org.jellyfin.sdk.model.extensions.inWholeTicks
 import org.jellyfin.sdk.model.extensions.ticks
@@ -142,17 +155,17 @@ class PlaybackPageViewModel
                     viewModelScope.launch(ExceptionHandler()) { controllerViewState.observe() }
                     playbackManager.state.collectLatestIn(viewModelScope) { newPlaybackState ->
                         _state.update { it.copy(playbackState = newPlaybackState) }
+                    }
 
-                        // Fetch trickplay if available
-                        newPlaybackState.currentMediaInfo.let { media ->
-                            val duration = media.source?.runTimeTicks?.ticks
-                            if (media.trickPlayInfo != null && duration != null) {
-                                prefetchTrickplay(
-                                    duration = duration,
-                                    trickplayInfo = media.trickPlayInfo,
-                                    mediaSourceId = media.sourceId?.toUUIDOrNull(),
-                                )
-                            }
+                    // Fetch trickplay if available
+                    playbackManager.state.map { it.currentMediaInfo }.collectLatestIn(viewModelScope) { media ->
+                        val duration = media.source?.runTimeTicks?.ticks
+                        if (media.trickPlayInfo != null && duration != null) {
+                            prefetchTrickplay(
+                                duration = duration,
+                                trickplayInfo = media.trickPlayInfo,
+                                mediaSourceId = media.sourceId?.toUUIDOrNull(),
+                            )
                         }
                     }
 
@@ -170,22 +183,45 @@ class PlaybackPageViewModel
                                 }
                         }
                     }
+
                     // Show player surface once we have a player
                     playbackManager.currentPlayer.collectLatestIn(viewModelScope) { player ->
                         _state.update { it.copy(loading = if (player != null) LoadingState.Success else LoadingState.Loading) }
                     }
-                    // Listen for segments
+
                     playbackManager.state
                         .map { it.currentItem }
-                        .combinePair(
-                            playbackManager.currentPlayer,
-                        ).collectLatestIn(viewModelScope) { (currentItem, currentPlayer) ->
-                            segmentJob?.cancel()
-                            if (currentItem != null && currentPlayer != null) {
-                                listenForSegments(currentItem.id, currentPlayer.player)
+                        .distinctUntilChangedBy { it?.id }
+                        .collectLatestIn(viewModelScope) { currentItem ->
+                            Timber.v("New currentItem")
+
+                            // Listen for segments
+                            resetSegmentState()
+                            if (currentItem != null) {
+                                listenForSegments(currentItem.id)
                             }
+
+                            cancelUpNextEpisode()
                         }
+
+                    var player: Player? = null
+                    playbackManager.currentPlayer
+                        .map { it?.player }
+                        .onEach { newPlayer ->
+                            Timber.v("new player")
+                            player?.removeListener(this@PlaybackPageViewModel)
+                            (player as? ExoPlayer)?.removeAnalyticsListener(this@PlaybackPageViewModel)
+
+                            newPlayer?.addListener(this@PlaybackPageViewModel)
+                            (newPlayer as? ExoPlayer)?.addAnalyticsListener(this@PlaybackPageViewModel)
+                            player = newPlayer
+                        }.launchIn(viewModelScope)
+
                     addCloseable {
+                        player?.removeListener(this@PlaybackPageViewModel)
+                        (player as? ExoPlayer)?.removeAnalyticsListener(this@PlaybackPageViewModel)
+                        player = null
+
                         screensaverService.keepScreenOn(false)
                         playbackManager.release()
                     }
@@ -312,8 +348,14 @@ class PlaybackPageViewModel
 
             if (!isPlaylist) {
                 val result = playlistCreator.createFrom(queriedItem)
-                if (result is PlaylistCreationResult.Success && result.playlist.items.isNotEmpty()) {
-                    playbackManager.addToPlaylist(result.playlist)
+                if (result is PlaylistCreationResult.Success && result.playlist.isNotEmpty()) {
+                    val additionalItems =
+                        if (result.playlist.first().id == queriedItem.id) {
+                            Playlist(result.playlist.items.let { it.subList(1, it.size) })
+                        } else {
+                            result.playlist
+                        }
+                    playbackManager.addToPlaylist(additionalItems)
                 }
             }
         }
@@ -439,17 +481,14 @@ class PlaybackPageViewModel
         /**
          * This sets up a coroutine to periodically check whether the current playback progress is within a media segment (intro, outro, etc)
          */
-        private fun listenForSegments(
-            itemId: UUID,
-            player: Player,
-        ) {
+        private fun listenForSegments(itemId: UUID) {
             segmentJob =
                 viewModelScope.launchIO {
                     val prefs = userPreferencesService.getCurrent().appPreferences.playbackPreferences
                     val segments by api.mediaSegmentApi.getItemSegments(itemId)
                     if (segments.items.isNotEmpty()) {
                         while (isActive) {
-                            delay(500L)
+                            delay(500.milliseconds)
                             val currentTicks =
                                 onMain { player.currentPosition.milliseconds.inWholeTicks }
                             val currentSegment =
@@ -568,6 +607,7 @@ class PlaybackPageViewModel
 
         fun playNextUp() {
             viewModelScope.launchDefault {
+                cancelUpNextEpisode()
                 if (!playbackManager.playNextUp() && state.value.playbackState.hasNext) {
                     playNextUp()
                 }
@@ -582,7 +622,7 @@ class PlaybackPageViewModel
             }
         }
 
-        suspend fun cancelUpNextEpisode() {
+        fun cancelUpNextEpisode() {
             _state.update { it.copy(nextUp = null) }
         }
 
@@ -757,4 +797,83 @@ class PlaybackPageViewModel
                 )
             }
         }
+
+        private var subscribeJob: Job? = null
+
+        fun subscribeToWebSocket() {
+            subscribeJob?.cancel()
+            try {
+                subscribeJob =
+                    viewModelScope.launch {
+                        coroutineScope {
+                            api.webSocket
+                                .subscribe<PlaystateMessage>()
+                                .onEach { message ->
+                                    message.data?.let { request ->
+                                        Timber.v("Received playstate request: %s", request)
+                                        handlePlaystateRequest(request)
+                                    }
+                                }.catch { ex ->
+                                    Timber.e(ex, "Error in websocket subscription")
+                                }.launchIn(this@coroutineScope)
+                        }
+                    }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                Timber.e(ex, "Error in playback websocket subscription")
+                if (viewModelScope.isActive) {
+                    subscribeToWebSocket()
+                }
+            }
+        }
+
+        private suspend fun handlePlaystateRequest(request: PlaystateRequest) =
+            withContext(WholphinDispatchers.Main) {
+                when (request.command) {
+                    PlaystateCommand.STOP -> {
+                        player.stop()
+                        playbackManager.release()
+                        navigationManager.goBack()
+                    }
+
+                    PlaystateCommand.PAUSE -> {
+                        player.pause()
+                    }
+
+                    PlaystateCommand.UNPAUSE -> {
+                        player.play()
+                    }
+
+                    PlaystateCommand.NEXT_TRACK -> {
+                        playNextUp()
+                    }
+
+                    PlaystateCommand.PREVIOUS_TRACK -> {
+                        playPrevious()
+                    }
+
+                    PlaystateCommand.SEEK -> {
+                        request.seekPositionTicks?.ticks?.let {
+                            player.seekTo(it.inWholeMilliseconds)
+                        }
+                    }
+
+                    PlaystateCommand.REWIND -> {
+                        player.seekBack(
+                            preferences.appPreferences.playbackPreferences.skipBackMs.milliseconds,
+                        )
+                    }
+
+                    PlaystateCommand.FAST_FORWARD -> {
+                        player.seekForward(
+                            preferences.appPreferences.playbackPreferences.skipForwardMs.milliseconds,
+                        )
+                    }
+
+                    PlaystateCommand.PLAY_PAUSE -> {
+                        Util.handlePlayPauseButtonAction(player)
+                    }
+                }
+            }
     }

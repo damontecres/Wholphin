@@ -5,7 +5,6 @@ import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.ui.unit.Density
 import androidx.core.net.toUri
-import androidx.lifecycle.ViewModel
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -14,7 +13,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.common.util.Util
 import androidx.media3.session.MediaSession
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -50,8 +48,6 @@ import com.github.damontecres.wholphin.ui.playback.getAudioStreams
 import com.github.damontecres.wholphin.ui.playback.getSubtitleStreams
 import com.github.damontecres.wholphin.ui.playback.toMediaMetadata
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.applyToMpv
-import com.github.damontecres.wholphin.ui.seekBack
-import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
@@ -70,15 +66,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -89,19 +81,14 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.sessionApi
 import org.jellyfin.sdk.api.client.extensions.videoApi
-import org.jellyfin.sdk.api.sockets.subscribe
 import org.jellyfin.sdk.model.DeviceInfo
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
-import org.jellyfin.sdk.model.api.PlaystateCommand
-import org.jellyfin.sdk.model.api.PlaystateMessage
-import org.jellyfin.sdk.model.api.PlaystateRequest
 import org.jellyfin.sdk.model.api.VideoRange
 import org.jellyfin.sdk.model.api.VideoRangeType
-import org.jellyfin.sdk.model.extensions.ticks
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -110,7 +97,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * This [ViewModel] is responsible for playing media including moving through playlists (including next up episodes)
+ * Manages video playback globally
  */
 @Singleton
 @OptIn(markerClass = [UnstableApi::class])
@@ -149,11 +136,71 @@ class PlaybackManager
         private var activityListener: TrackActivityPlaybackListener? = null
         private var trackChangeListener: TracksChangedListener? = null
         private val jobs = mutableListOf<Job>()
-        private var subscribeJob: Job? = null
 
         private suspend fun preferences(): UserPreferences = userPreferencesService.getCurrent()
 
         private suspend fun appPreferences(): AppPreferences = preferences().appPreferences
+
+        /**
+         * Start playback for the given [Playlist], replacing the current queue, if any
+         *
+         * @param playlist the playlist to play
+         * @param position the starting position for the first item
+         * @param backend which backend to use, or null to use app preferences
+         * @param forceTranscoding whether to force transcoding or not
+         */
+        suspend fun startPlayback(
+            playlist: Playlist,
+            position: Duration,
+            backend: PlayerBackend?,
+            forceTranscoding: Boolean,
+        ) {
+            musicService.stop()
+            if (playlist.isEmpty()) {
+                Timber.w("Playlist is empty")
+                return
+            }
+
+            val preferences = preferences()
+            val maxBitrate =
+                preferences.appPreferences
+                    .playbackPreferences.maxBitrate
+                    .takeIf { it > 0 } ?: AppPreference.DEFAULT_BITRATE
+            // Completely replace playback state
+            _state.update {
+                PlaybackState(
+                    maxBitrate = maxBitrate,
+                    playlist = playlist,
+                    playerBackend =
+                        backend
+                            ?: preferences.appPreferences.playbackPreferences.playerBackend,
+                    forceTranscoding = forceTranscoding,
+                )
+            }
+
+            val played =
+                play(
+                    playlist.first(),
+                    position.inWholeMilliseconds,
+                    forceTranscoding,
+                )
+            if (!played) {
+                playNextUp()
+            }
+        }
+
+        /**
+         * Add items to the end of the queue
+         */
+        suspend fun addToPlaylist(moreItems: List<PlaylistItem>) {
+            playlistMutex.withLock {
+                _state.update {
+                    it.copy(
+                        playlist = it.playlist + moreItems,
+                    )
+                }
+            }
+        }
 
         fun release() {
             Timber.i("PlaybackManager release")
@@ -221,7 +268,6 @@ class PlaybackManager
 
         private suspend fun configurePlayer() {
             player.addListener(this)
-            subscribeToWebSocket()
             jobs.add(listenForTranscodeReason())
             val sessionPlayer =
                 MediaSessionPlayer(
@@ -231,65 +277,12 @@ class PlaybackManager
             mediaSession = playerFactory.createMediaSession(sessionPlayer)
         }
 
-        suspend fun startPlayback(
-            playlist: Playlist,
-            position: Duration,
-            backend: PlayerBackend?,
-            forceTranscoding: Boolean,
-        ) {
-            musicService.stop()
-            if (playlist.isEmpty()) {
-                Timber.w("Playlist is empty")
-                return
-            }
-
-            val preferences = preferences()
-            val maxBitrate =
-                preferences.appPreferences
-                    .playbackPreferences.maxBitrate
-                    .takeIf { it > 0 } ?: AppPreference.DEFAULT_BITRATE
-            // Completely replace playback state
-            _state.update {
-                PlaybackState(
-                    maxBitrate = maxBitrate,
-                    playlist = playlist,
-                    playerBackend =
-                        backend
-                            ?: preferences.appPreferences.playbackPreferences.playerBackend,
-                    forceTranscoding = forceTranscoding,
-                )
-            }
-
-            val played =
-                play(
-                    playlist.first(),
-                    position.inWholeMilliseconds,
-                    forceTranscoding,
-                )
-            if (!played) {
-                playNextUp()
-            }
-        }
-
-        suspend fun addToPlaylist(moreItems: List<PlaylistItem>) {
-            playlistMutex.withLock {
-                _state.update {
-                    it.copy(
-                        playlist = it.playlist + moreItems,
-                    )
-                }
-            }
-        }
-
         internal fun updateCurrentPlayback(block: (CurrentPlayback?) -> CurrentPlayback?) {
             _state.update {
                 it.copy(currentPlayback = block.invoke(it.currentPlayback))
             }
         }
 
-        /**
-         * Play an item
-         */
         private suspend fun play(
             playlistItem: PlaylistItem,
             positionMs: Long,
@@ -1017,84 +1010,6 @@ class PlaybackManager
                 }
             }
         }
-
-        fun subscribeToWebSocket() {
-            subscribeJob?.cancel()
-            try {
-                subscribeJob =
-                    scope.launch {
-                        coroutineScope {
-                            api.webSocket
-                                .subscribe<PlaystateMessage>()
-                                .onEach { message ->
-                                    message.data?.let { request ->
-                                        Timber.v("Received playstate request: %s", request)
-                                        withContext(WholphinDispatchers.Main) {
-                                            handlePlaystateRequest(request)
-                                        }
-                                    }
-                                }.catch { ex ->
-                                    Timber.e(ex, "Error in websocket subscription")
-                                }.launchIn(this)
-                        }
-                    }
-            } catch (ex: CancellationException) {
-                throw ex
-            } catch (ex: Exception) {
-                Timber.e(ex, "Error in playback websocket subscription")
-                if (scope.isActive) {
-                    subscribeToWebSocket()
-                }
-            }
-        }
-
-        private suspend fun handlePlaystateRequest(request: PlaystateRequest) =
-            withContext(WholphinDispatchers.Main) {
-                when (request.command) {
-                    PlaystateCommand.STOP -> {
-                        // TODO
-                        player.stop()
-                    }
-
-                    PlaystateCommand.PAUSE -> {
-                        player.pause()
-                    }
-
-                    PlaystateCommand.UNPAUSE -> {
-                        player.play()
-                    }
-
-                    PlaystateCommand.NEXT_TRACK -> {
-                        playNextUp()
-                    }
-
-                    PlaystateCommand.PREVIOUS_TRACK -> {
-                        playPrevious()
-                    }
-
-                    PlaystateCommand.SEEK -> {
-                        request.seekPositionTicks?.ticks?.let {
-                            player.seekTo(it.inWholeMilliseconds)
-                        }
-                    }
-
-                    PlaystateCommand.REWIND -> {
-                        player.seekBack(
-                            appPreferences().playbackPreferences.skipBackMs.milliseconds,
-                        )
-                    }
-
-                    PlaystateCommand.FAST_FORWARD -> {
-                        player.seekForward(
-                            appPreferences().playbackPreferences.skipForwardMs.milliseconds,
-                        )
-                    }
-
-                    PlaystateCommand.PLAY_PAUSE -> {
-                        Util.handlePlayPauseButtonAction(player)
-                    }
-                }
-            }
 
         private var subtitleDelaySaveJob: Job? = null
 
