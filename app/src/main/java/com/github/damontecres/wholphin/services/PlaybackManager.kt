@@ -799,7 +799,6 @@ class PlaybackManager
             val currentPlayback = state.value.currentPlayback
             if (currentPlayback != null) {
                 Timber.d("Changing audio track to %s", index)
-                saveTrackSelection(index, MediaStreamType.AUDIO)
                 _state.update {
                     it.copy(
                         currentPlayback = it.currentPlayback?.copy(audioIndex = index),
@@ -833,7 +832,6 @@ class PlaybackManager
             val currentPlayback = state.value.currentPlayback
             if (currentPlayback != null) {
                 Timber.d("Changing subtitle track to %s", index)
-                saveTrackSelection(index, MediaStreamType.SUBTITLE)
                 _state.update {
                     it.copy(
                         currentPlayback = it.currentPlayback?.copy(subtitleIndex = index),
@@ -897,13 +895,6 @@ class PlaybackManager
                 it.copy(
                     currentItemPlayback = itemPlayback,
                 )
-            }
-        }
-
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED) {
-                Timber.v("Playback state is STATE_ENDED")
-                // TODO does the manager need to do anything here? Or should the individual page handle this
             }
         }
 
@@ -1037,28 +1028,9 @@ class PlaybackManager
             }
         }
 
-        private var subtitleDelaySaveJob: Job? = null
-
         fun updateSubtitleDelay(delta: Duration) {
-            subtitleDelaySaveJob?.cancel()
             updateCurrentPlayback {
-                it?.let {
-                    val newDelay = it.subtitleDelay + delta
-                    val result = it.copy(subtitleDelay = it.subtitleDelay + delta)
-                    subtitleDelaySaveJob =
-                        scope.launchIO {
-                            // Debounce & save
-                            state.value.currentItemPlayback?.let { item ->
-                                delay(1500.milliseconds)
-                                itemPlaybackRepository.saveTrackModifications(
-                                    item.itemId,
-                                    item.subtitleIndex,
-                                    newDelay,
-                                )
-                            }
-                        }
-                    result
-                }
+                it?.copy(subtitleDelay = it.subtitleDelay + delta)
             }
         }
 

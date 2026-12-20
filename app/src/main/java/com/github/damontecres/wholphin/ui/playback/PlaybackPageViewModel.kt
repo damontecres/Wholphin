@@ -372,12 +372,14 @@ class PlaybackPageViewModel
         fun changeAudioStream(index: Int) {
             viewModelScope.launchIO {
                 playbackManager.changeAudioStream(index)
+                playbackManager.saveTrackSelection(index, MediaStreamType.AUDIO)
             }
         }
 
         fun changeSubtitleStream(index: Int): Job =
             viewModelScope.launchIO {
                 playbackManager.changeSubtitleStream(index)
+                playbackManager.saveTrackSelection(index, MediaStreamType.SUBTITLE)
             }
 
         fun changeMaxBitrate(newMaxBitrate: Long) {
@@ -736,8 +738,29 @@ class PlaybackPageViewModel
             updateDecoder(null, MediaType.AUDIO)
         }
 
+        private var subtitleDelaySaveJob: Job? = null
+
         fun updateSubtitleDelay(delta: Duration) {
+            subtitleDelaySaveJob?.cancel()
             playbackManager.updateSubtitleDelay(delta)
+            subtitleDelaySaveJob =
+                viewModelScope.launchIO {
+                    val (currentItemId, currentSubtitleIndex) =
+                        state.value.playbackState.let { state ->
+                            state.currentItem?.id to state.currentPlayback?.subtitleIndex
+                        }
+                    // Debounce & save
+                    delay(1500.milliseconds)
+                    state.value.playbackState.currentPlayback?.subtitleDelay?.let { delay ->
+                        if (currentItemId != null && currentSubtitleIndex != null) {
+                            itemPlaybackRepository.saveTrackModifications(
+                                currentItemId,
+                                currentSubtitleIndex,
+                                delay,
+                            )
+                        }
+                    }
+                }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
