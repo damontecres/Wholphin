@@ -70,3 +70,7 @@ data class PlaybackPageState(
     val nextUp: BaseItem? = null,
     val currentSegment: MediaSegmentState? = null,
 )
+
+class WholphinPlaybackException(
+    message: String,
+) : Exception(message)

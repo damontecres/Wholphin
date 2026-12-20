@@ -42,6 +42,7 @@ import com.github.damontecres.wholphin.ui.playback.PlayerInstance
 import com.github.damontecres.wholphin.ui.playback.SimpleVideoStream
 import com.github.damontecres.wholphin.ui.playback.TrackSelectionUtils
 import com.github.damontecres.wholphin.ui.playback.TracksChangedListener
+import com.github.damontecres.wholphin.ui.playback.WholphinPlaybackException
 import com.github.damontecres.wholphin.ui.playback.externalSubtitlesCount
 import com.github.damontecres.wholphin.ui.playback.findExternalSubtitle
 import com.github.damontecres.wholphin.ui.playback.getAudioStreams
@@ -555,8 +556,7 @@ class PlaybackManager
                         )
                 if (response.errorCode != null) {
                     Timber.e("Error in PostedPlaybackInfo: %s", response.errorCode)
-                    // TODO better exception?
-                    throw Exception(response.errorCode?.serialName)
+                    throw WholphinPlaybackException("Server returned error: ${response.errorCode?.serialName}")
                 }
                 val source = response.mediaSources.firstOrNull()
                 source?.let { source ->
@@ -581,8 +581,7 @@ class PlaybackManager
                             source.transcodingUrl?.let(api::createUrl)
                         }
                     if (mediaUrl.isNullOrBlank()) {
-                        // TODO better exception?
-                        throw IllegalStateException(
+                        throw WholphinPlaybackException(
                             "Unable to get media URL from the server. Do you have permission to view and/or transcode?",
                         )
                     }

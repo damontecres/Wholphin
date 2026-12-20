@@ -322,7 +322,7 @@ class PlaybackPageViewModel
             if (playlist.isEmpty()) {
                 Timber.w("Playlist is empty!")
                 showToast(context, "Playlist is empty!")
-                // TODO
+                navigationManager.goBack()
                 return
             }
 
