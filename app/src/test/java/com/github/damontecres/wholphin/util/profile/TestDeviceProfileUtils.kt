@@ -1,5 +1,7 @@
 package com.github.damontecres.wholphin.util.profile
 
+import com.github.damontecres.wholphin.preferences.AssPlaybackMode
+import com.github.damontecres.wholphin.preferences.PlaybackOverrides
 import io.mockk.every
 import io.mockk.mockk
 import org.jellyfin.sdk.model.api.CodecType
@@ -35,21 +37,49 @@ class TestDeviceProfileUtils {
         decodeAv1: Boolean = false,
         forceEnabledHdr: Set<String> = emptySet(),
         forceDisabledHdr: Set<String> = emptySet(),
+        directPlayInvalidDolbyVision: Boolean = false,
     ): DeviceProfile =
         createDeviceProfile(
             mediaTest = mediaTest,
             maxBitrate = 100_000_000,
-            isAC3Enabled = true,
-            downMixAudio = false,
-            assDirectPlay = true,
-            pgsDirectPlay = true,
-            decodeAv1 = decodeAv1,
+            overrides =
+                PlaybackOverrides
+                    .newBuilder()
+                    .apply {
+                        ac3Supported = true
+                        downmixStereo = false
+                        assPlaybackMode = AssPlaybackMode.ASS_LIBASS
+                        directPlayPgs = true
+                        this.decodeAv1 = decodeAv1
+                        maxResolution = 0
+                    }.build(),
             jellyfinTenEleven = jellyfinTenEleven,
             preferAc3ForSurround = false,
             forceEnabledHdr = forceEnabledHdr,
             forceDisabledHdr = forceDisabledHdr,
-            maxResolution = 0,
+            directPlayInvalidDolbyVision = directPlayInvalidDolbyVision,
         )
+
+    @Test
+    fun `Test DOVIInvalid direct play option with HEVC Dolby Vision decoder`() {
+        val mediaTest = mockk<MediaCodecCapabilitiesTest>(relaxed = true)
+        every { mediaTest.supportsHevcDolbyVision() } returns true
+
+        val off = buildProfile(mediaTest, jellyfinTenEleven = true)
+        Assert.assertTrue(unsupportedRangeTypes(off, Codec.Video.HEVC).contains(WholphinVideoRangeType.DOVI_INVALID.serialName))
+
+        val on = buildProfile(mediaTest, jellyfinTenEleven = true, directPlayInvalidDolbyVision = true)
+        Assert.assertFalse(unsupportedRangeTypes(on, Codec.Video.HEVC).contains(WholphinVideoRangeType.DOVI_INVALID.serialName))
+    }
+
+    @Test
+    fun `Test DOVIInvalid direct play option ignored without HEVC Dolby Vision decoder`() {
+        val mediaTest = mockk<MediaCodecCapabilitiesTest>(relaxed = true)
+        every { mediaTest.supportsHevcDolbyVision() } returns false
+
+        val profile = buildProfile(mediaTest, jellyfinTenEleven = true, directPlayInvalidDolbyVision = true)
+        Assert.assertTrue(unsupportedRangeTypes(profile, Codec.Video.HEVC).contains(WholphinVideoRangeType.DOVI_INVALID.serialName))
+    }
 
     @Test
     fun `Test HEVC Profile 7 unsupported when device does not support it`() {
