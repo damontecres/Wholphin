@@ -188,26 +188,15 @@ fun PlaybackPageViewModel.downloadAndSwitchSubtitles(
                                 }
                             }
                             playbackManager.saveTrackSelection(newStream.index, MediaStreamType.SUBTITLE)
-                            // TODO
-//                            updateCurrentMedia {
-//                                it.copy(
-//                                    sourceId = mediaSource.id,
-//                                    audioStreams = getAudioStreams(mediaSource),
-//                                    subtitleStreams = getSubtitleStreams(mediaSource),
-//                                )
-//                            }
-//                            updateCurrentPlayback {
-//                                it?.copy(
-//                                    item = currentItem.item,
-//                                    mediaSourceInfo = mediaSource,
-//                                    audioIndex = audioIndex,
-//                                    subtitleIndex = newStream.index,
-//                                )
-//                            }
-                            val currentItem = playbackState.currentItem ?: throw IllegalStateException("Nothing is playing")
+                            playbackManager.updateCurrentItem(
+                                item = item.item,
+                                mediaSource = mediaSource,
+                                audioIndex = audioIndex,
+                                subtitleIndex = newStream.index,
+                            )
                             playbackManager.changeStreams(
-                                item = currentItem.item,
-                                sourceId = currentPlayback.mediaSourceInfo.id,
+                                item = item.item,
+                                sourceId = mediaSource.id,
                                 audioIndex = audioIndex,
                                 subtitleIndex = newStream.index,
                                 positionMs = onMain { player.currentPosition },

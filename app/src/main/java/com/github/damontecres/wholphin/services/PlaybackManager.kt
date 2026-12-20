@@ -84,6 +84,7 @@ import org.jellyfin.sdk.api.client.extensions.videoApi
 import org.jellyfin.sdk.model.DeviceInfo
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
+import org.jellyfin.sdk.model.api.MediaSourceInfo
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
@@ -280,6 +281,31 @@ class PlaybackManager
         internal fun updateCurrentPlayback(block: (CurrentPlayback?) -> CurrentPlayback?) {
             _state.update {
                 it.copy(currentPlayback = block.invoke(it.currentPlayback))
+            }
+        }
+
+        fun updateCurrentItem(
+            item: BaseItem,
+            mediaSource: MediaSourceInfo,
+            audioIndex: Int,
+            subtitleIndex: Int,
+        ) {
+            _state.update {
+                it.copy(
+                    currentPlayback =
+                        it.currentPlayback?.copy(
+                            item = item,
+                            mediaSourceInfo = mediaSource,
+                            audioIndex = audioIndex,
+                            subtitleIndex = subtitleIndex,
+                        ),
+                    currentMediaInfo =
+                        it.currentMediaInfo.copy(
+                            source = mediaSource,
+                            audioStreams = getAudioStreams(mediaSource),
+                            subtitleStreams = getSubtitleStreams(mediaSource),
+                        ),
+                )
             }
         }
 
