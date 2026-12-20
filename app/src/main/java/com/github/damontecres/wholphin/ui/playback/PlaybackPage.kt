@@ -93,8 +93,8 @@ import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.calculateEdgeSize
 import com.github.damontecres.wholphin.ui.seasonEpisode
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
-import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.Media3SubtitleOverride
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import kotlinx.coroutines.delay
@@ -126,20 +126,19 @@ fun PlaybackPage(
     }
     val state by viewModel.state.collectAsState()
     when (val st = state.loading) {
-        is LoadingState.Error -> {
+        is DataLoadingState.Error -> {
             ErrorMessage(st, modifier)
         }
 
-        LoadingState.Pending,
-        LoadingState.Loading,
+        DataLoadingState.Pending,
+        DataLoadingState.Loading,
         -> {
             LoadingPage(modifier.background(Color.Black))
         }
 
-        LoadingState.Success -> {
-            val playerState by viewModel.currentPlayer.collectAsState()
+        is DataLoadingState.Success -> {
             PlaybackPageContent(
-                playerInstance = playerState!!,
+                playerInstance = st.data,
                 preferences = preferences,
                 destination = destination,
                 viewModel = viewModel,
@@ -194,7 +193,7 @@ fun PlaybackPageContent(
     val presentationState = rememberPresentationState(player, false)
     val playerState by rememberPlayerState(player)
     var showBuffering by remember { mutableStateOf(false) }
-    LaunchedEffect(playbackState) {
+    LaunchedEffect(playerState) {
         if (playerState == PlayerState.BUFFERING) {
             // Delay before showing the loading indicator
             // So if buffering is quick, the UI won't flash

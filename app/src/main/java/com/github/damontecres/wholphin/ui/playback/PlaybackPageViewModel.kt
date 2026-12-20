@@ -49,8 +49,8 @@ import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.
 import com.github.damontecres.wholphin.ui.seekBack
 import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.showToast
+import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
-import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -186,7 +186,16 @@ class PlaybackPageViewModel
 
                     // Show player surface once we have a player
                     playbackManager.currentPlayer.collectLatestIn(viewModelScope) { player ->
-                        _state.update { it.copy(loading = if (player != null) LoadingState.Success else LoadingState.Loading) }
+                        _state.update {
+                            it.copy(
+                                loading =
+                                    if (player != null) {
+                                        DataLoadingState.Success(player)
+                                    } else {
+                                        DataLoadingState.Loading
+                                    },
+                            )
+                        }
                     }
 
                     playbackManager.state
@@ -295,7 +304,7 @@ class PlaybackPageViewModel
                         }
                     when (val r = playlistResult) {
                         is PlaylistCreationResult.Error -> {
-                            _state.update { it.copy(loading = LoadingState.Error(r.message, r.ex)) }
+                            _state.update { it.copy(loading = DataLoadingState.Error(r.message, r.ex)) }
                             return
                         }
 

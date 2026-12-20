@@ -9,6 +9,7 @@ import com.github.damontecres.wholphin.data.model.Playlist
 import com.github.damontecres.wholphin.data.model.PlaylistItem
 import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.ui.formatBitrate
+import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.LoadingState
 import io.github.peerless2012.ass.media.AssHandler
 import org.jellyfin.sdk.model.api.MediaSegmentDto
@@ -64,7 +65,7 @@ data class SubtitleSearchState(
 
 data class PlaybackPageState(
     val playbackState: PlaybackState,
-    val loading: LoadingState = LoadingState.Loading,
+    val loading: DataLoadingState<PlayerInstance> = DataLoadingState.Loading,
     val analyticsState: AnalyticsState = AnalyticsState(),
     val nextUp: BaseItem? = null,
     val currentSegment: MediaSegmentState? = null,
