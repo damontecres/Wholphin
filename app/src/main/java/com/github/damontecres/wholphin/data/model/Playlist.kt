@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.data.model
 
 import org.jellyfin.sdk.model.api.MediaType
 import java.util.UUID
+import java.util.function.IntFunction
 
 /**
  * Tracks playback of multiple items. Points to the current media with function to advance or go to previous ones.
@@ -10,7 +11,12 @@ import java.util.UUID
  */
 data class Playlist(
     val items: List<PlaylistItem>,
-) {
+) : List<PlaylistItem> by items {
+    @Deprecated("Deprecated in Java", level = DeprecationLevel.ERROR)
+    override fun <T> toArray(generator: IntFunction<Array<out T?>?>): Array<out T?> = throw UnsupportedOperationException()
+
+    operator fun plus(items: List<PlaylistItem>): Playlist = Playlist(this.items + items)
+
     companion object {
         const val MAX_SIZE = 100
 

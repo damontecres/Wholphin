@@ -34,6 +34,11 @@ class ItemPlaybackRepository
         private val seriesTrackChoiceDao: SeriesTrackChoiceDao,
         private val streamChoiceService: StreamChoiceService,
     ) {
+        suspend fun getItem(
+            userId: Int,
+            itemId: UUID,
+        ): ItemPlayback? = itemPlaybackDao.getItem(userId, itemId)
+
         /**
          * Get the chosen source & stream for the given item
          *

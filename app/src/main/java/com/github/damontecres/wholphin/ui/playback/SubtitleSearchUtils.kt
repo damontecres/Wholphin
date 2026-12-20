@@ -45,7 +45,7 @@ sealed interface SubtitleSearchStatus {
 /**
  * Trigger a search for subtitles in the given language for the currently playing media
  */
-fun PlaybackViewModel.searchForSubtitles(language: String? = null) {
+fun PlaybackPageViewModel.searchForSubtitles(language: String? = null) {
     val language =
         language ?: getPreferredLanguage(
             MediaStreamType.SUBTITLE,
@@ -64,7 +64,7 @@ fun PlaybackViewModel.searchForSubtitles(language: String? = null) {
     }
     viewModelScope.launchIO {
         try {
-            state.value.currentPlayback?.itemId?.let { itemId ->
+            state.value.playbackState.currentPlayback?.itemId?.let { itemId ->
                 Timber.v("Searching for remote subtitles for %s", itemId)
                 val results =
                     api.subtitleApi
@@ -89,7 +89,7 @@ fun PlaybackViewModel.searchForSubtitles(language: String? = null) {
 /**
  * Download the remote subtitles and attempt to activate them once complete
  */
-fun PlaybackViewModel.downloadAndSwitchSubtitles(
+fun PlaybackPageViewModel.downloadAndSwitchSubtitles(
     subtitleId: String?,
     wasPlaying: Boolean,
 ) {
@@ -107,7 +107,8 @@ fun PlaybackViewModel.downloadAndSwitchSubtitles(
         subtitleSearchState.update { it.copy(status = SubtitleSearchStatus.Downloading) }
         viewModelScope.launchIO {
             try {
-                state.value.currentPlayback?.let { currentPlayback ->
+                val playbackState = state.value.playbackState
+                playbackState.currentPlayback?.let { currentPlayback ->
                     Timber.v(
                         "Downloading remote subtitles for itemId=%s, sourceId=%s: %s",
                         currentPlayback.itemId,
@@ -129,14 +130,15 @@ fun PlaybackViewModel.downloadAndSwitchSubtitles(
                     var maxAttempts = 4
 
                     var mediaSource: MediaSourceInfo? = null
+                    var item = playbackState.currentItem ?: return@let
                     // The server triggers a refresh in the background, so query periodically for the item until its updated
                     while (maxAttempts > 0 && subtitleCount == newCount) {
                         maxAttempts--
                         delay(1500.milliseconds)
                         val base =
                             BaseItem(api.libraryApi.getItem(itemId = currentPlayback.itemId).content)
-                        currentItem =
-                            when (currentItem) {
+                        item =
+                            when (item) {
                                 is PlaylistItem.Intro -> PlaylistItem.Intro(base)
                                 is PlaylistItem.Media -> PlaylistItem.Media(base)
                             }
@@ -178,33 +180,23 @@ fun PlaybackViewModel.downloadAndSwitchSubtitles(
                                 // If the new external subtitle track was added before the audio track, need to adjust the audio index as well
                                 Timber.v("New external subtitle, audioIndex=$audioIndex, adding 1")
                                 audioIndex += 1
-                                state.value.currentItemPlayback?.let { currentItemPlayback ->
+                                state.value.playbackState.currentItemPlayback?.let { currentItemPlayback ->
                                     if (currentItemPlayback.audioIndex != TrackIndex.UNSPECIFIED) {
                                         Timber.d("User has a previously saved audio index that needs to be updated")
-                                        saveTrackSelection(audioIndex, MediaStreamType.AUDIO)
+                                        playbackManager.saveTrackSelection(audioIndex, MediaStreamType.AUDIO)
                                     }
                                 }
                             }
-                            saveTrackSelection(newStream.index, MediaStreamType.SUBTITLE)
-                            updateCurrentMedia {
-                                it.copy(
-                                    sourceId = mediaSource.id,
-                                    audioStreams = getAudioStreams(mediaSource),
-                                    subtitleStreams = getSubtitleStreams(mediaSource),
-                                )
-                            }
-                            updateCurrentPlayback {
-                                it?.copy(
-                                    item = currentItem.item,
-                                    mediaSourceInfo = mediaSource,
-                                    audioIndex = audioIndex,
-                                    subtitleIndex = newStream.index,
-                                )
-                            }
-
-                            this@downloadAndSwitchSubtitles.changeStreams(
-                                item = currentItem.item,
-                                sourceId = currentPlayback.mediaSourceInfo.id,
+                            playbackManager.saveTrackSelection(newStream.index, MediaStreamType.SUBTITLE)
+                            playbackManager.updateCurrentItem(
+                                item = item.item,
+                                mediaSource = mediaSource,
+                                audioIndex = audioIndex,
+                                subtitleIndex = newStream.index,
+                            )
+                            playbackManager.changeStreams(
+                                item = item.item,
+                                sourceId = mediaSource.id,
                                 audioIndex = audioIndex,
                                 subtitleIndex = newStream.index,
                                 positionMs = onMain { player.currentPosition },
@@ -235,6 +227,6 @@ fun PlaybackViewModel.downloadAndSwitchSubtitles(
     }
 }
 
-fun PlaybackViewModel.cancelSubtitleSearch() {
+fun PlaybackPageViewModel.cancelSubtitleSearch() {
     subtitleSearchState.update { it.copy(status = SubtitleSearchStatus.Inactive) }
 }

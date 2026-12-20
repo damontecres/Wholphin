@@ -24,8 +24,6 @@ data class CurrentPlayback(
     val playSessionId: String?,
     val liveStreamId: String?,
     val mediaSourceInfo: MediaSourceInfo,
-    val videoDecoder: String? = null,
-    val audioDecoder: String? = null,
     val transcodeInfo: TranscodingInfo? = null,
     val subtitleDelay: Duration = Duration.ZERO,
     val audioIndex: Int = TrackIndex.UNSPECIFIED,

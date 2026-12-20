@@ -119,8 +119,8 @@ fun PlaybackDebugOverlay(
                             add("Backend:" to currentPlayback?.backend?.toString())
                             add("Play method:" to currentPlayback?.playMethod?.serialName)
                             if (currentPlayback?.backend == PlayerBackend.EXO_PLAYER) {
-                                add("Video Decoder:" to currentPlayback.videoDecoder)
-                                add("Audio Decoder:" to (currentPlayback.audioDecoder ?: "Non-ExoPlayer"))
+                                add("Video Decoder:" to analyticsState.videoDecoder)
+                                add("Audio Decoder:" to (analyticsState.audioDecoder ?: "Non-ExoPlayer"))
                             }
                             add("Display Mode: " to displayMode)
                         }
@@ -217,8 +217,6 @@ fun PlaybackDebugOverlayPreview() {
             playMethod = PlayMethod.TRANSCODE,
             playSessionId = "123",
             liveStreamId = "123",
-            videoDecoder = "video.decoder.name",
-            audioDecoder = null, // "audio.decoder.name",
             mediaSourceInfo =
                 MediaSourceInfo(
                     protocol = MediaProtocol.HTTP,
@@ -290,7 +288,11 @@ fun PlaybackDebugOverlayPreview() {
         )
     WholphinTheme {
         PlaybackDebugOverlay(
-            analyticsState = AnalyticsState(),
+            analyticsState =
+                AnalyticsState(
+                    videoDecoder = "video.decoder.name",
+                    audioDecoder = null, // "audio.decoder.name",
+                ),
             currentPlayback = currentPlayback,
             modifier = Modifier.fillMaxSize(),
         )
