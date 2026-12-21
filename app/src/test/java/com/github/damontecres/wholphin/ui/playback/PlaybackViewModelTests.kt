@@ -33,6 +33,7 @@ import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.StreamChoiceReason
 import com.github.damontecres.wholphin.services.StreamChoiceResult
 import com.github.damontecres.wholphin.services.StreamChoiceService
+import com.github.damontecres.wholphin.services.UserDataService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.test.TestTracks
 import com.github.damontecres.wholphin.test.movie
@@ -113,6 +114,7 @@ class PlaybackViewModelTests {
     private val mockVideosApi = mockk<VideoApi>()
     private val mockMediaSegmentsApi = mockk<MediaSegmentApi>()
     private val mockPlayer = mockk<Player>(relaxed = true)
+    private val mockUserDataService = mockk<UserDataService>(relaxed = true)
 
     fun create(destination: Destination): PlaybackViewModel =
         PlaybackViewModel(
@@ -133,6 +135,7 @@ class PlaybackViewModelTests {
             imageUrlService = mockImageUrlService,
             screensaverService = mockScreensaverService,
             musicService = mockMusicService,
+            userDataService = mockUserDataService,
             destination = destination,
         )
 

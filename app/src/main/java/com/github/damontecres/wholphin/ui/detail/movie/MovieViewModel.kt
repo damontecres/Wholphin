@@ -13,6 +13,7 @@ import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.ItemPlayback
 import com.github.damontecres.wholphin.data.model.Person
 import com.github.damontecres.wholphin.data.model.Trailer
+import com.github.damontecres.wholphin.data.model.withUserData
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.ExtrasService
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
@@ -24,6 +25,8 @@ import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.ThemeSongPlayer
 import com.github.damontecres.wholphin.services.TrailerService
+import com.github.damontecres.wholphin.services.UserDataService
+import com.github.damontecres.wholphin.services.UserDataUpdate
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
 import com.github.damontecres.wholphin.ui.ItemRowFields
@@ -35,6 +38,7 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.ui.toBaseItems
 import com.github.damontecres.wholphin.util.DataLoadingState
+import com.github.damontecres.wholphin.util.successValue
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -44,7 +48,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
@@ -73,6 +79,7 @@ class MovieViewModel
         private val userPreferencesService: UserPreferencesService,
         private val backdropService: BackdropService,
         private val mediaManagementService: MediaManagementService,
+        private val userDataService: UserDataService,
         @Assisted val itemId: UUID,
     ) : ViewModel() {
         @AssistedFactory
@@ -85,6 +92,11 @@ class MovieViewModel
 
         init {
             init()
+            // Played state and progress changed elsewhere, e.g. by playback
+            userDataService.userDataFlow
+                .onEach { update ->
+                    _state.update { it.withUserData(update) }
+                }.launchIn(viewModelScope)
             viewModelScope.launchDefault {
                 mediaManagementService.collectCanDelete(state.map { it.movie }) { canDelete ->
                     _state.update {
@@ -309,6 +321,22 @@ class MovieViewModel
             }
         }
     }
+
+internal fun MovieState.withUserData(update: UserDataUpdate): MovieState {
+    val movie = loading.successValue
+    val patchedMovie = movie?.takeIf { it.id == update.itemId }?.withUserData(update.userData)
+    val patchSimilar = similar.any { it.id == update.itemId }
+    if (patchedMovie == null && !patchSimilar) return this
+    return copy(
+        loading = patchedMovie?.let { DataLoadingState.Success(it) } ?: loading,
+        similar =
+            if (patchSimilar) {
+                similar.map { if (it.id == update.itemId) it.withUserData(update.userData) else it }
+            } else {
+                similar
+            },
+    )
+}
 
 data class MovieState(
     val loading: DataLoadingState<BaseItem> = DataLoadingState.Pending,

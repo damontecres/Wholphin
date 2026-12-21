@@ -32,6 +32,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.sdk.model.api.UserItemDataDto
 import org.jellyfin.sdk.model.extensions.ticks
 import java.util.Locale
 import java.util.UUID
@@ -361,6 +362,9 @@ data class BaseItem(
             )
     }
 }
+
+/** A copy with the complete [userData] replaced, e.g. from a [com.github.damontecres.wholphin.services.UserDataUpdate] */
+fun BaseItem.withUserData(userData: UserItemDataDto): BaseItem = copy(data = data.copy(userData = userData))
 
 val BaseItemDto.aspectRatioFloat: Float? get() = width?.let { w -> height?.let { h -> w.toFloat() / h.toFloat() } }
 

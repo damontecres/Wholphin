@@ -12,6 +12,7 @@ import com.github.damontecres.wholphin.services.HomePageSettingsSource
 import com.github.damontecres.wholphin.services.HomeRowConfigDisplay
 import com.github.damontecres.wholphin.services.HomeSettingsService
 import com.github.damontecres.wholphin.services.NavDrawerService
+import com.github.damontecres.wholphin.services.UserDataService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.ui.main.HomeViewModel
 import com.github.damontecres.wholphin.ui.util.EmptyStringProvider
@@ -88,6 +89,7 @@ class TestHomeRowJobs {
                 userPreferencesService = preferences,
                 mediaManagementService = mockk(),
                 latestNextUpService = mockk(),
+                userDataService = UserDataService(mockk(relaxed = true)),
             )
     }
 

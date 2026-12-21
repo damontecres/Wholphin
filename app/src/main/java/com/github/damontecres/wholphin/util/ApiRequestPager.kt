@@ -1,6 +1,8 @@
 package com.github.damontecres.wholphin.util
 
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.withUserData
+import com.github.damontecres.wholphin.services.UserDataUpdate
 import com.github.damontecres.wholphin.ui.DEFAULT_PAGE_SIZE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.sync.withLock
@@ -90,6 +92,19 @@ class ApiRequestPager<T>(
                 items = ItemList(size, pageSize, cachedPages.asMap())
             }
         }
+    }
+
+    /**
+     * Apply a [UserDataUpdate] to the cached items: items with the id get the new user data, a
+     * series the update belongs to is fetched again (its played state and counts may have changed).
+     */
+    suspend fun applyUserData(update: UserDataUpdate) {
+        val patched =
+            replaceCached { if (it.id == update.itemId) it.withUserData(update.userData) else null }
+        val seriesPositions =
+            update.seriesId?.let { seriesId -> cachedPositions { it.id == seriesId } }.orEmpty()
+        seriesPositions.forEach { refreshItem(it, update.seriesId!!) }
+        Timber.v("applyUserData %s: patched=%s, series=%s", update.itemId, patched, seriesPositions)
     }
 
     /**

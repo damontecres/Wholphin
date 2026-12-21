@@ -23,6 +23,7 @@ import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.RememberedTabService
 import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.StreamChoiceService
+import com.github.damontecres.wholphin.services.UserDataService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
 import com.github.damontecres.wholphin.ui.SlimItemFields
@@ -62,9 +63,12 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.request.GetArtistsRequest
@@ -94,9 +98,30 @@ class FavoritesViewModel
         val serverReportService: ServerReportService,
         private val filterOptionCache: FilterOptionCache,
         private val rememberedTabService: RememberedTabService,
+        private val userDataService: UserDataService,
     ) : ViewModel() {
         private val _state = MutableStateFlow(FavoritesPageState())
         val state: StateFlow<FavoritesPageState> = _state
+
+        init {
+            // Played state and progress changed elsewhere: update the cached items of every tab
+            userDataService.userDataFlow
+                .onEach { update ->
+                    // Errors must not end the collection
+                    try {
+                        withContext(WholphinDispatchers.IO) {
+                            state.value.favorites.values.forEach {
+                                ((it.items as? DataLoadingState.Success)?.data as? ApiRequestPager<*>)
+                                    ?.applyUserData(update)
+                            }
+                        }
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        Timber.e(ex, "Error applying user data update")
+                    }
+                }.launchIn(viewModelScope)
+        }
 
         fun init() {
             viewModelScope.launchIO {

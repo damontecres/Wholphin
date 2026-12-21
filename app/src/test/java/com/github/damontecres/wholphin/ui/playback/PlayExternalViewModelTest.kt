@@ -164,6 +164,7 @@ class PlayExternalViewModelTest {
                 streamChoiceService,
                 navigationManager,
                 userPreferencesService,
+                mockk(relaxed = true),
             )
         viewModel.init(destination)
         testDispatcher.scheduler.advanceUntilIdle()
