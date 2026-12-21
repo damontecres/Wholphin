@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -90,6 +92,7 @@ fun SubtitleStylePage(
         }
     var focusedOnMargin by remember { mutableStateOf(false) }
     var focusedOnImageOpacity by remember { mutableStateOf(false) }
+    var focusedOnImageScale by remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier,
@@ -109,7 +112,7 @@ fun SubtitleStylePage(
                     Modifier
                         .fillMaxSize(),
             )
-            if (!focusedOnMargin && !focusedOnImageOpacity) {
+            if (!focusedOnMargin && !focusedOnImageOpacity && !focusedOnImageScale) {
                 Column(
                     verticalArrangement = Arrangement.SpaceBetween,
                     modifier =
@@ -194,6 +197,41 @@ fun SubtitleStylePage(
                             .fillMaxSize()
                             .alpha(prefs.imageSubtitleOpacity / 100f),
                 )
+            } else if (focusedOnImageScale) {
+                val scale = prefs.imageSubtitleScale / 100f
+                AndroidView(
+                    factory = { context ->
+                        SubtitleView(context)
+                    },
+                    update = {
+                        it.setStyle(
+                            SubtitlePreferences
+                                .newBuilder()
+                                .apply {
+                                    resetSubtitles()
+                                }.build()
+                                .toSubtitleStyle(),
+                        )
+                        it.setCues(
+                            listOf(
+                                Cue
+                                    .Builder()
+                                    .setText("ExoPlayer only:\nImage based subtitles can be resized.")
+                                    .build(),
+                            ),
+                        )
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                // Playback keeps each image cue's bottom-centre fixed
+                                transformOrigin =
+                                    TransformOrigin(0.5f, 1f - SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+                            }.alpha(prefs.imageSubtitleOpacity / 100f),
+                )
             }
         }
         val display = LocalView.current.display
@@ -241,6 +279,7 @@ fun SubtitleStylePage(
                         ?.getOrNull(prefIndex)
                 focusedOnMargin = focusedPref == SubtitleSettings.Margin
                 focusedOnImageOpacity = focusedPref == SubtitleSettings.ImageOpacity
+                focusedOnImageScale = focusedPref == SubtitleSettings.ImageScale
             },
             modifier =
                 Modifier
