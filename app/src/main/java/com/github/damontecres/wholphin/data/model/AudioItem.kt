@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.data.model
 
 import androidx.compose.runtime.Stable
+import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.extensions.ticks
 import java.util.UUID
 import kotlin.time.Duration
@@ -25,6 +26,7 @@ data class AudioItem(
     val runtime: Duration?,
     val imageUrl: String?,
     val hasLyrics: Boolean,
+    val playMethod: PlayMethod,
 ) {
     companion object {
         private var keyTracker = 0L
@@ -32,6 +34,7 @@ data class AudioItem(
         fun from(
             item: BaseItem,
             imageUrl: String?,
+            playMethod: PlayMethod,
         ): AudioItem =
             AudioItem(
                 id = item.id,
@@ -46,6 +49,7 @@ data class AudioItem(
                 runtime = item.data.runTimeTicks?.ticks,
                 imageUrl = imageUrl,
                 hasLyrics = item.data.hasLyrics == true,
+                playMethod = playMethod,
             )
     }
 }
