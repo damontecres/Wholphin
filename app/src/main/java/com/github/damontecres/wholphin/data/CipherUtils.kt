@@ -99,6 +99,15 @@ class EncryptedString private constructor(
 ) {
     val decrypted: String? by lazy { decrypt(encrypted) }
 
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is EncryptedString) return false
+        if (encrypted != other.encrypted) return false
+        return true
+    }
+
+    override fun hashCode(): Int = encrypted.hashCode()
+
     companion object {
         fun of(text: String): EncryptedString = EncryptedString(encryptIfNeeded(text))
     }
