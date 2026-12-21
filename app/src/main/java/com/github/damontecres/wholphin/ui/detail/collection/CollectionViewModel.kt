@@ -28,6 +28,7 @@ import com.github.damontecres.wholphin.ui.SlimItemFields
 import com.github.damontecres.wholphin.ui.collectLatestIn
 import com.github.damontecres.wholphin.ui.data.RowColumn
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
+import com.github.damontecres.wholphin.ui.data.letterPosition
 import com.github.damontecres.wholphin.ui.detail.music.addToQueue
 import com.github.damontecres.wholphin.ui.formatTypeName
 import com.github.damontecres.wholphin.ui.launchDefault
@@ -282,25 +283,11 @@ class CollectionViewModel
             filter: GetItemsFilter?,
             types: List<BaseItemKind>,
         ): GetItemsRequest {
-            val includeItemTypes: List<BaseItemKind>?
-            val excludeItemTypes: List<BaseItemKind>?
-            // Workaround for https://github.com/jellyfin/jellyfin/issues/16454
-            if (types.size == 1 && types.first() == BaseItemKind.BOX_SET) {
-                includeItemTypes = null
-                excludeItemTypes =
-                    BaseItemKind.entries
-                        .toMutableList()
-                        .apply { remove(BaseItemKind.BOX_SET) }
-            } else {
-                includeItemTypes = types
-                excludeItemTypes = null
-            }
             val request =
                 GetItemsRequest(
                     userId = serverRepository.currentUser?.id,
                     parentId = itemId,
-                    includeItemTypes = includeItemTypes,
-                    excludeItemTypes = excludeItemTypes,
+                    includeItemTypes = types,
                     recursive = false,
                     sortBy = sort?.let { listOf(sort.sort) },
                     sortOrder = sort?.let { listOf(sort.direction) },
@@ -373,8 +360,9 @@ class CollectionViewModel
 
         suspend fun letterPosition(letter: Char): Int =
             withContext(WholphinDispatchers.IO) {
-                val sort = state.value.sortAndDirection
-                val filter = state.value.itemFilter
+                val currentState = state.value
+                val sort = currentState.sortAndDirection
+                val filter = currentState.itemFilter
                 val request =
                     createGetItemsRequest(
                         sort = sort,
@@ -387,8 +375,8 @@ class CollectionViewModel
                         limit = 0,
                         enableTotalRecordCount = true,
                     )
-                val result by GetItemsRequestHandler.execute(api, request)
-                result.totalRecordCount
+                val before = GetItemsRequestHandler.countMatching(api, request)
+                sort.letterPosition(before, currentState.items.size)
             }
 
         fun navigateTo(destination: Destination) {
@@ -499,6 +487,7 @@ class CollectionViewModel
                 listOf(
                     BaseItemKind.MOVIE,
                     BaseItemKind.SERIES,
+                    BaseItemKind.SEASON,
                     BaseItemKind.EPISODE,
                     BaseItemKind.VIDEO,
                     BaseItemKind.BOX_SET,

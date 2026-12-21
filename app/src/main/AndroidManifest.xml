@@ -36,6 +36,10 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="vnd.youtube" />
+        </intent>
     </queries>
 
     <application
@@ -108,6 +112,12 @@
                 android:name="autoStoreLocales"
                 android:value="false" />
         </service>
+
+        <provider
+            android:name=".services.tvprovider.ImageProvider"
+            android:authorities="${applicationId}.services.tvprovider.ImageProvider"
+            android:exported="true"
+            android:grantUriPermissions="true" />
     </application>
 
 </manifest>

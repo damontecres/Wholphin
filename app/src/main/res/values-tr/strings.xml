@@ -759,4 +759,32 @@
     <string name="convert_dovi_profile_7">Dolby Vision Profile 7\'yi 8.1\'e Dönüştür</string>
     <string name="convert_dovi_profile_7_summary">Profil 8\'i destekleyen ancak Profil 7\'yi desteklemeyen çözücülere sahip cihazlar için; çift katmanlı Profil 7\'yi çözücüye ulaşmadan önce tek katmanlı Profil 8.1\'e dönüştürür ve doğrudan oynatır</string>
     <string name="artist_source">Sanatçı Kaynağı</string>
+    <string name="dolby_vision_invalid">Geçersiz Dolby Vision</string>
+    <string name="season_number_short">S%1$d</string>
+    <string name="level_4_0">4.0</string>
+    <string name="level_4_1">4.1</string>
+    <string name="level_4_2">4.2</string>
+    <string name="level_5_0">5.0</string>
+    <string name="level_5_1">5.1</string>
+    <string name="level_5_2">5.2</string>
+    <string name="level_6_0">6.0</string>
+    <string name="level_6_1">6.1</string>
+    <string name="level_6_2">6.2</string>
+    <string name="avc_level">AVC / H.264 Level</string>
+    <string name="hevc_level">HEVC / H.265 Level</string>
+    <string name="direct_play_invalid_dovi">Spesifikasyon dışı Dolby Vision\'ı doğrudan oynat</string>
+    <string name="direct_play_invalid_dovi_summary">Sunucu tarafından \'DOVIInvalid\' olarak işaretlenen Dolby Vision dosyalarını (ör. profil 8.6) doğrudan oynatır</string>
+    <string name="watch_indicator">İzlendi göstergesi</string>
+    <string name="watch_progress">İzleme ilerlemesi</string>
+    <string name="unwatched_count">İzlenmemiş öğe sayısı</string>
+    <string name="card_customization">Kart özelleştirme</string>
+    <string name="episode_number_text">Bölüm numarası</string>
+    <string name="season_number_text">Sezon numarası</string>
+    <string name="versions_title">Sürümler</string>
+    <string name="unwatched">İzlenmemiş</string>
+    <plurals name="filters">
+        <item quantity="one">%1$d Filtre</item>
+        <item quantity="other">%1$d Filtre</item>
+    </plurals>
+    <string name="blocklist_verb">Engellenen</string>
 </resources>
