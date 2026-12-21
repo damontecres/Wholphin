@@ -529,7 +529,6 @@ class AppUpgradeHandler
                 }
             }
 
-            // TODO update version
             if (previous.isLessThan(Version.fromString("1.2.0-0-g0"))) {
                 // Force a re-save of all users so that the DB contains the encrypted strings
                 serverDao.getServers().flatMap { it.users }.forEach { user ->
