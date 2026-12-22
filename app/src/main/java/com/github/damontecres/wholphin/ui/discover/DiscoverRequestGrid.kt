@@ -97,12 +97,17 @@ class DiscoverRequestViewModel
         private val _state = MutableStateFlow(DiscoverRequestState())
         val state: StateFlow<DiscoverRequestState> = _state
 
+        // A page opened with a filter always uses it, instead of the saved sort & filter
+        private val hasInitialFilter = initialFilter != DiscoverFilter()
+
         private val discoverDisplayKey = "discover_display_${type.name}"
 
         init {
             viewModelScope.launchDefault {
                 val displayInfo =
-                    if (type == DiscoverRequestType.DISCOVER_TV || type == DiscoverRequestType.DISCOVER_MOVIES) {
+                    if (hasInitialFilter) {
+                        null
+                    } else if (type == DiscoverRequestType.DISCOVER_TV || type == DiscoverRequestType.DISCOVER_MOVIES) {
                         val userId = serverRepository.currentUser?.id ?: return@launchDefault
                         keyValueService
                             .get(
@@ -129,7 +134,7 @@ class DiscoverRequestViewModel
                     when (type) {
                         DiscoverRequestType.DISCOVER_TV,
                         DiscoverRequestType.DISCOVER_MOVIES,
-                        -> displayInfo?.sort ?: DiscoverSortAndDirection()
+                        -> displayInfo?.sort ?: initialFilter.sortBy ?: DiscoverSortAndDirection()
 
                         DiscoverRequestType.TRENDING,
                         DiscoverRequestType.UPCOMING_TV,
@@ -289,6 +294,7 @@ class DiscoverRequestViewModel
             newSort: DiscoverSortAndDirection,
             newFilter: DiscoverFilter,
         ) {
+            if (hasInitialFilter) return
             viewModelScope.launchIO {
                 if (type == DiscoverRequestType.DISCOVER_TV || type == DiscoverRequestType.DISCOVER_MOVIES) {
                     val userId = serverRepository.currentUser?.id ?: return@launchIO
