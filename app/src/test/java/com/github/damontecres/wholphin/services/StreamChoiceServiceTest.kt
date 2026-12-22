@@ -409,6 +409,62 @@ class TestStreamChoiceServiceSmart(
                     userAudioLang = null,
                 ),
                 TestInput(
+                    1,
+                    SubtitlePlaybackMode.ALWAYS,
+                    subtitles =
+                        listOf(
+                            subtitle(0, "eng", true),
+                            subtitle(1, "es-419", false),
+                        ),
+                    userSubtitleLang = "spa",
+                ),
+                TestInput(
+                    null,
+                    SubtitlePlaybackMode.SMART,
+                    subtitles =
+                        listOf(
+                            subtitle(0, "eng", true),
+                            subtitle(1, "es-419", false),
+                        ),
+                    streamAudioLang = "eng",
+                    userSubtitleLang = "spa",
+                    userAudioLang = "eng",
+                ),
+                TestInput(
+                    1,
+                    SubtitlePlaybackMode.SMART,
+                    subtitles =
+                        listOf(
+                            subtitle(0, "eng", true),
+                            subtitle(1, "es-419", false),
+                        ),
+                    streamAudioLang = "eng",
+                    userSubtitleLang = "spa",
+                    userAudioLang = "spa",
+                ),
+                TestInput(
+                    null,
+                    SubtitlePlaybackMode.SMART,
+                    subtitles =
+                        listOf(
+                            subtitle(0, "eng", true),
+                            subtitle(1, "es-419", false),
+                        ),
+                    streamAudioLang = "es-419",
+                    userSubtitleLang = "spa",
+                    userAudioLang = "spa",
+                ),
+                TestInput(
+                    1,
+                    SubtitlePlaybackMode.ALWAYS,
+                    subtitles =
+                        listOf(
+                            subtitle(0, "eng", true),
+                            subtitle(1, "spa", false),
+                        ),
+                    plc = plc(subtitleLang = "es-419"),
+                ),
+                TestInput(
                     null,
                     SubtitlePlaybackMode.SMART,
                     subtitles =

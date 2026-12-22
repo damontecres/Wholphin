@@ -22,6 +22,8 @@ import com.github.damontecres.wholphin.ui.letNotEmpty
 import com.github.damontecres.wholphin.ui.util.ResProviderStringProvider
 import com.github.damontecres.wholphin.ui.util.ResStringProvider
 import com.github.damontecres.wholphin.ui.util.StringProvider
+import com.github.damontecres.wholphin.util.isUnknownLanguage
+import com.github.damontecres.wholphin.util.sameLanguage
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.MediaSourceInfo
 import org.jellyfin.sdk.model.api.MediaStream
@@ -184,8 +186,8 @@ class StreamChoiceService
                     if (audioLanguage.isNotNullOrBlank()) {
                         val sorted =
                             candidates.sortedWith(compareBy<MediaStream> { it.language }.thenByDescending { it.channels })
-                        sorted.firstOrNull { it.language == audioLanguage && it.isDefault }
-                            ?: sorted.firstOrNull { it.language == audioLanguage }
+                        sorted.firstOrNull { it.language.sameLanguage(audioLanguage) && it.isDefault }
+                            ?: sorted.firstOrNull { it.language.sameLanguage(audioLanguage) }
                             ?: sorted.firstOrNull { it.isDefault }
                             ?: sorted.firstOrNull()
                     } else {
@@ -341,10 +343,10 @@ class StreamChoiceService
                             compareByDescending<MediaStream> { it.isExternal }
                                 .thenByDescending { it.isDefault }
                                 .thenByDescending {
-                                    !it.isForced && it.language.equals(subtitleLanguage, true)
+                                    !it.isForced && it.language.sameLanguage(subtitleLanguage)
                                 }.thenByDescending {
-                                    it.isForced && it.language.equals(subtitleLanguage, true)
-                                }.thenByDescending { it.isForced && it.language.isUnknown }
+                                    it.isForced && it.language.sameLanguage(subtitleLanguage)
+                                }.thenByDescending { it.isForced && it.language.isUnknownLanguage }
                                 .thenByDescending { it.isForced },
                         )
                 val stream =
@@ -353,9 +355,9 @@ class StreamChoiceService
                             if (subtitleLanguage.isNotNullOrBlank()) {
                                 candidates.firstOrNull {
                                     // Prefer non-forced first
-                                    !it.isForced && it.language.equalsLangOrUnknown(subtitleLanguage)
+                                    !it.isForced && it.language.sameLanguageOrUnknown(subtitleLanguage)
                                 } ?: candidates.firstOrNull {
-                                    it.language.equalsLangOrUnknown(subtitleLanguage)
+                                    it.language.sameLanguageOrUnknown(subtitleLanguage)
                                 }
                             } else {
                                 candidates.firstOrNull { !it.isForced } ?: candidates.firstOrNull()
@@ -364,8 +366,8 @@ class StreamChoiceService
 
                         SubtitlePlaybackMode.ONLY_FORCED -> {
                             if (subtitleLanguage.isNotNullOrBlank()) {
-                                candidates.firstOrNull { it.language == subtitleLanguage && it.isForced }
-                                    ?: candidates.firstOrNull { it.language.isUnknown && it.isForced }
+                                candidates.firstOrNull { it.language.sameLanguage(subtitleLanguage) && it.isForced }
+                                    ?: candidates.firstOrNull { it.language.isUnknownLanguage && it.isForced }
                             } else {
                                 candidates.firstOrNull { it.isForced }
                             }
@@ -376,16 +378,16 @@ class StreamChoiceService
                                 val audioLanguage = userConfig?.audioLanguagePreference
                                 if (
                                     // Has preferred subtitle lang & preferred audio, so only show subtitles if actual audio is different
-                                    (audioLanguage.isNotNullOrBlank() && audioLanguage != audioStreamLang) ||
+                                    (audioLanguage.isNotNullOrBlank() && !audioLanguage.sameLanguage(audioStreamLang)) ||
                                     // Has preferred subtitle lang, but no preferred audio lang, so show subtitle if subtitle lang is different from actual audio
-                                    (audioLanguage.isNullOrBlank() && subtitleLanguage != audioStreamLang)
+                                    (audioLanguage.isNullOrBlank() && !subtitleLanguage.sameLanguage(audioStreamLang))
                                 ) {
-                                    candidates.firstOrNull { it.language == subtitleLanguage }
-                                        ?: candidates.firstOrNull { it.language.isUnknown }
+                                    candidates.firstOrNull { it.language.sameLanguage(subtitleLanguage) }
+                                        ?: candidates.firstOrNull { it.language.isUnknownLanguage }
                                 } else {
                                     // Otherwise, show forced subtitles in preferred lang
-                                    candidates.firstOrNull { it.isForced && it.language == subtitleLanguage }
-                                        ?: candidates.firstOrNull { it.isForced && it.language.isUnknown }
+                                    candidates.firstOrNull { it.isForced && it.language.sameLanguage(subtitleLanguage) }
+                                        ?: candidates.firstOrNull { it.isForced && it.language.isUnknownLanguage }
                                 }
                             } else {
                                 candidates.firstOrNull { it.isDefault }
@@ -394,7 +396,7 @@ class StreamChoiceService
 
                         SubtitlePlaybackMode.DEFAULT -> {
                             if (subtitleLanguage.isNotNullOrBlank()) {
-                                candidates.firstOrNull { it.language == subtitleLanguage && (it.isDefault || it.isForced) }
+                                candidates.firstOrNull { it.language.sameLanguage(subtitleLanguage) && (it.isDefault || it.isForced) }
                                     ?: candidates.firstOrNull { it.isDefault || it.isForced }
                             } else {
                                 candidates.firstOrNull { it.isDefault || it.isForced }
@@ -456,17 +458,17 @@ class StreamChoiceService
             // 1. User's preferred subtitle language
             if (subtitleLanguage != null) {
                 candidates
-                    .firstOrNull { it.language.equals(subtitleLanguage, true) && isForcedOrSigns(it) }
+                    .firstOrNull { it.language.sameLanguage(subtitleLanguage) && isForcedOrSigns(it) }
                     ?.let { return it }
             }
             // 2. Audio language (for sign-subtitles if no preference match)
             if (audioLanguage != null) {
                 candidates
-                    .firstOrNull { it.language.equals(audioLanguage, true) && isForcedOrSigns(it) }
+                    .firstOrNull { it.language.sameLanguage(audioLanguage) && isForcedOrSigns(it) }
                     ?.let { return it }
             }
             // 3. Unknown language forced track
-            return candidates.firstOrNull { it.language.isUnknown && isForcedOrSigns(it) }
+            return candidates.firstOrNull { it.language.isUnknownLanguage && isForcedOrSigns(it) }
         }
 
         suspend fun getSeriesTrackChoices(
@@ -528,21 +530,9 @@ class StreamChoiceService
             )
     }
 
-private val String?.isUnknown: Boolean
-    get() =
-        this.isNullOrBlank() ||
-            this.equals("unknown", true) ||
-            this.equals("und", true) ||
-            this.equals("undetermined", true) ||
-            this.equals("mul", true) ||
-            this.equals("zxx", true)
+private fun String?.sameLanguageOrUnknown(lang: String): Boolean = this.isUnknownLanguage || this.sameLanguage(lang)
 
-private val String?.isNotUnknown: Boolean
-    get() = !this.isUnknown
-
-private fun String?.equalsLangOrUnknown(lang: String): Boolean = equals(lang, ignoreCase = true) || this.isUnknown
-
-private fun String?.equalsLangExact(lang: String?): Boolean = this.isNotUnknown && lang.isNotUnknown && equals(lang, ignoreCase = true)
+private fun String?.sameLanguageExact(lang: String?): Boolean = !this.isUnknownLanguage && !lang.isUnknownLanguage && this.sameLanguage(lang)
 
 /** Returns true if the track is forced (via metadata flag or title patterns). */
 fun isForcedOrSigns(track: MediaStream): Boolean = track.isForced || isSigns(track)
@@ -608,8 +598,8 @@ fun scoreStreams(
                 // Filter out non-forced tracks if the user only wants forced
                 return@filter false
             }
-            if (choice.language.isNotUnknown &&
-                !choice.language.equalsLangExact(it.language)
+            if (!choice.language.isUnknownLanguage &&
+                !choice.language.sameLanguageExact(it.language)
             ) {
                 // Filter out languages that do not match
                 return@filter false
@@ -624,7 +614,7 @@ fun scoreStreams(
                 var score = 0
 
                 // Prefer exact language match over unknown
-                if (choice.language.equalsLangExact(s.language)) score += 10_000
+                if (choice.language.sameLanguageExact(s.language)) score += 10_000
 
                 if (s.isForced && choice.has(TrackFlag.FORCED)) {
                     score += 1_000
