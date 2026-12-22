@@ -74,7 +74,7 @@ configure<ApplicationExtension> {
     }
 
     defaultConfig {
-        applicationId = "com.github.damontecres.wholphin"
+        applicationId = "uk.streamahead.tv"
         minSdk = libs.versions.minSdk.getInt()
         targetSdk = libs.versions.targetSdk.getInt()
         versionCode = gitTags.trim().lines().size
@@ -82,6 +82,9 @@ configure<ApplicationExtension> {
         testInstrumentationRunner = "com.github.damontecres.wholphin.test.WholphinTestRunner"
 
         buildConfigField("long", "BUILD_TIME", System.currentTimeMillis().toString())
+        // Address of StreamAhead, eg -PstreamAheadUrl=http://media-host:8794
+        val streamAheadUrl = providers.gradleProperty("streamAheadUrl").orElse("").get()
+        buildConfigField("String", "STREAMAHEAD_URL", "\"$streamAheadUrl\"")
     }
 
     signingConfigs {
@@ -149,7 +152,8 @@ configure<ApplicationExtension> {
             dimension = "version"
             isDefault = true
             manifestPlaceholders += mapOf(featureLeanback to false)
-            setFeatureFlag(featureUpdate, true)
+            // The updater would offer the original app's releases
+            setFeatureFlag(featureUpdate, false)
             setFeatureFlag(featureDiscover, true)
         }
         create("appstore") {

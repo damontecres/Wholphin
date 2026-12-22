@@ -21,6 +21,7 @@ import com.github.damontecres.wholphin.data.model.Trailer
 import com.github.damontecres.wholphin.ui.components.ExpandableFaButton
 import com.github.damontecres.wholphin.ui.components.ExpandablePlayButton
 import com.github.damontecres.wholphin.ui.components.TrailerButton
+import com.github.damontecres.wholphin.ui.ifElse
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import kotlin.time.Duration
 
@@ -40,7 +41,10 @@ fun ExpandableDiscoverButtons(
     buttonOnFocusChanged: (FocusState) -> Unit,
     modifier: Modifier = Modifier,
     pendingOnClick: () -> Unit = {},
+    getFirstEpisodeOnClick: (() -> Unit)? = null,
+    startFromOnClick: (() -> Unit)? = null,
 ) {
+    val showFirstEpisode = getFirstEpisodeOnClick != null && availability == SeerrAvailability.UNKNOWN
     val firstFocus = remember { FocusRequester() }
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -52,7 +56,7 @@ fun ExpandableDiscoverButtons(
     ) {
         val text =
             when (availability) {
-                SeerrAvailability.UNKNOWN -> R.string.request
+                SeerrAvailability.UNKNOWN -> if (showFirstEpisode) R.string.request_seasons else R.string.request
 
                 SeerrAvailability.PENDING,
                 SeerrAvailability.PROCESSING,
@@ -83,6 +87,24 @@ fun ExpandableDiscoverButtons(
 
                 SeerrAvailability.BLOCKLISTED -> R.string.fa_xmark
             }
+        if (getFirstEpisodeOnClick != null && showFirstEpisode) {
+            item("first_episode") {
+                ExpandableFaButton(
+                    title = R.string.get_first_episode,
+                    iconStringRes = R.string.fa_play,
+                    onClick = getFirstEpisodeOnClick,
+                    modifier =
+                        Modifier
+                            .focusRequester(firstFocus)
+                            .onFocusChanged(buttonOnFocusChanged),
+                )
+            }
+            if (startFromOnClick != null) {
+                item("start_from") {
+                    StartFromButton(startFromOnClick, buttonOnFocusChanged)
+                }
+            }
+        }
         item("first") {
             ExpandableFaButton(
                 title = text,
@@ -132,9 +154,14 @@ fun ExpandableDiscoverButtons(
                 },
                 modifier =
                     Modifier
-                        .focusRequester(firstFocus)
+                        .ifElse(!showFirstEpisode, Modifier.focusRequester(firstFocus))
                         .onFocusChanged(buttonOnFocusChanged),
             )
+        }
+        if (!showFirstEpisode && startFromOnClick != null && availability != SeerrAvailability.BLOCKLISTED) {
+            item("start_from") {
+                StartFromButton(startFromOnClick, buttonOnFocusChanged)
+            }
         }
         if (availability == SeerrAvailability.PARTIALLY_AVAILABLE) {
             item("request_partial") {
@@ -210,4 +237,17 @@ fun ExpandableDiscoverButtons(
 //            )
 //        }
     }
+}
+
+@Composable
+private fun StartFromButton(
+    onClick: () -> Unit,
+    buttonOnFocusChanged: (FocusState) -> Unit,
+) {
+    ExpandableFaButton(
+        title = R.string.start_from_episode,
+        iconStringRes = R.string.fa_list_ul,
+        onClick = onClick,
+        modifier = Modifier.onFocusChanged(buttonOnFocusChanged),
+    )
 }

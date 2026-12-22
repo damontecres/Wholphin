@@ -44,6 +44,7 @@ import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.SeerrUserConfig
 import com.github.damontecres.wholphin.services.TrailerService
 import com.github.damontecres.wholphin.services.jellyfinId
+import com.github.damontecres.wholphin.services.streamahead.startableSeasons
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
 import com.github.damontecres.wholphin.ui.cards.DiscoverItemCard
 import com.github.damontecres.wholphin.ui.cards.DiscoverPersonRow
@@ -84,6 +85,7 @@ fun DiscoverSeriesDetails(
         hiltViewModel<DiscoverSeriesViewModel, DiscoverSeriesViewModel.Factory>(
             creationCallback = { it.create(destination.item) },
         ),
+    startViewModel: StartEpisodeViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -95,6 +97,7 @@ fun DiscoverSeriesDetails(
     var seasonDialog by remember { mutableStateOf<DialogParams?>(null) }
     var moreDialog by remember { mutableStateOf<DialogParams?>(null) }
     var showRequestSeasonDialog by remember { mutableStateOf(false) }
+    var showStartDialog by remember { mutableStateOf(false) }
 
     when (val st = state.tvSeries) {
         is DataLoadingState.Error -> {
@@ -110,6 +113,11 @@ fun DiscoverSeriesDetails(
         is DataLoadingState.Success<TvDetails> -> {
             val item = st.data
             val userConfig by viewModel.userConfig.collectAsState(null)
+            val tvId = item.id
+            val startableSeasons =
+                remember(item) { startableSeasons(item.seasons.orEmpty().map { it.seasonNumber }) }
+            val canStart =
+                startViewModel.enabled && userConfig.canRequestTv && tvId != null && startableSeasons.isNotEmpty()
             DiscoverSeriesDetailsContent(
                 preferences = preferences,
                 series = item,
@@ -161,7 +169,23 @@ fun DiscoverSeriesDetails(
                 onLongClickPerson = { _, _ -> },
                 onLongClickSimilar = { _, _ -> },
                 toggleBlocklistOnClick = { viewModel.toggleBlocklist() },
+                getFirstEpisodeOnClick =
+                    if (canStart) {
+                        { startViewModel.start(tvId, startableSeasons.first(), 1) }
+                    } else {
+                        null
+                    },
+                startFromOnClick = if (canStart) ({ showStartDialog = true }) else null,
             )
+            if (showStartDialog && tvId != null) {
+                StartEpisodeDialog(
+                    title = item.name ?: stringResource(R.string.unknown),
+                    tvId = tvId,
+                    seasons = startableSeasons,
+                    viewModel = startViewModel,
+                    onDismissRequest = { showStartDialog = false },
+                )
+            }
         }
     }
     overviewDialog?.let { info ->
@@ -241,6 +265,8 @@ fun DiscoverSeriesDetailsContent(
     onLongClickSimilar: (Int, DiscoverItem) -> Unit,
     toggleBlocklistOnClick: () -> Unit,
     modifier: Modifier = Modifier,
+    getFirstEpisodeOnClick: (() -> Unit)? = null,
+    startFromOnClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -306,6 +332,8 @@ fun DiscoverSeriesDetailsContent(
                             canManageBlocklist = userConfig.hasPermission(SeerrPermission.MANAGE_BLOCKLIST),
                             trailers = trailers,
                             trailerOnClick = trailerOnClick,
+                            getFirstEpisodeOnClick = getFirstEpisodeOnClick,
+                            startFromOnClick = startFromOnClick,
                             modifier =
                                 Modifier
                                     .fillMaxWidth()

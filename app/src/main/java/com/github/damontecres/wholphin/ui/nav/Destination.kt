@@ -152,6 +152,15 @@ sealed class Destination(
     data object Discover : Destination(false)
 
     @Serializable
+    data object Services : Destination(false)
+
+    @Serializable
+    data class Provider(
+        val name: String,
+        val providerIds: List<Int>,
+    ) : Destination(false)
+
+    @Serializable
     data class DiscoveredItem(
         val item: DiscoverItem,
         // Index to scroll to on the person page grid

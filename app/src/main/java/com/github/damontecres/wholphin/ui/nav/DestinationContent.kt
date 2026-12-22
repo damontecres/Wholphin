@@ -49,6 +49,8 @@ import com.github.damontecres.wholphin.ui.preferences.PreferencesPage
 import com.github.damontecres.wholphin.ui.preferences.card.CardInterfacePreferencesPage
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleStylePage
 import com.github.damontecres.wholphin.ui.preferences.user.UserProfilePreferencesPage
+import com.github.damontecres.wholphin.ui.providers.ProviderPage
+import com.github.damontecres.wholphin.ui.providers.ServicesPage
 import com.github.damontecres.wholphin.ui.search.SearchPage
 import com.github.damontecres.wholphin.ui.setup.InstallUpdatePage
 import com.github.damontecres.wholphin.ui.slideshow.SlideshowPage
@@ -387,6 +389,19 @@ fun DestinationContent(
             LaunchedEffect(Unit) { onClearBackdrop.invoke() }
             DiscoverPage(
                 preferences = preferences,
+                modifier = modifier,
+            )
+        }
+
+        Destination.Services -> {
+            LaunchedEffect(Unit) { onClearBackdrop.invoke() }
+            ServicesPage(modifier = modifier)
+        }
+
+        is Destination.Provider -> {
+            ProviderPage(
+                preferences = preferences,
+                destination = destination,
                 modifier = modifier,
             )
         }

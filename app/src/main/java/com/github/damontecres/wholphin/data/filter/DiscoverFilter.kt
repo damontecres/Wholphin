@@ -7,9 +7,12 @@ import com.github.damontecres.wholphin.api.seerr.SearchApi.CertificationModeDisc
 import com.github.damontecres.wholphin.api.seerr.model.DiscoverMoviesGet200Response
 import com.github.damontecres.wholphin.api.seerr.model.DiscoverTvGet200Response
 import com.github.damontecres.wholphin.api.seerr.model.TvShowStatus
+import com.github.damontecres.wholphin.services.streamahead.DISCOVER_REGION
 import com.github.damontecres.wholphin.ui.data.flip
+import com.github.damontecres.wholphin.util.LocalDateSerializer
 import kotlinx.serialization.Serializable
 import org.jellyfin.sdk.model.api.SortOrder
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.time.Duration
 
@@ -52,8 +55,8 @@ data class DiscoverFilter(
     val keywordIds: List<Int>? = null,
     val excludeKeywordIds: List<Int>? = null,
     val sortBy: DiscoverSortAndDirection? = null,
-//    val firstAirDateGte: LocalDate? = null,
-//    val firstAirDateLte: LocalDate? = null,
+    @Serializable(LocalDateSerializer::class) val firstAirDateGte: LocalDate? = null,
+    @Serializable(LocalDateSerializer::class) val firstAirDateLte: LocalDate? = null,
     val withRuntimeGte: Duration? = null,
     val withRuntimeLte: Duration? = null,
     val voteAverageGte: Int? = null,
@@ -105,23 +108,22 @@ data class DiscoverFilter(
             keywords = keywordIds?.joinToString(",") { it.toString() },
             excludeKeywords = excludeKeywordIds?.joinToString(",") { it.toString() },
             sortBy = sortBy?.key(true),
-//            firstAirDateGte = firstAirDateGte?.let { dateFormatter.format(it) },
-//            firstAirDateLte = firstAirDateLte?.let { dateFormatter.format(it) },
+            firstAirDateGte = firstAirDateGte?.toString(),
+            firstAirDateLte = firstAirDateLte?.toString(),
             withRuntimeGte = withRuntimeGte?.inWholeMinutes?.toInt(),
             withRuntimeLte = withRuntimeLte?.inWholeMinutes?.toInt(),
             voteAverageGte = voteAverageGte,
             voteAverageLte = voteAverageLte,
             voteCountGte = voteCountGte,
             voteCountLte = voteCountLte,
-            // TODO
-//            watchRegion = watchRegion,
-            watchRegion = networkIds?.let { "US" },
-            watchProviders = networkIds?.joinToString(",") { it.toString() },
+            watchRegion = networkIds?.let { DISCOVER_REGION },
+            // A pipe means any of the providers, a comma would mean all of them
+            watchProviders = networkIds?.joinToString("|") { it.toString() },
             status = status?.joinToString("|") { it.ordinal.toString() },
             certification = certification?.joinToString("|"),
 //            certificationGte = certificationGte,
 //            certificationLte = certificationLte,
-            certificationCountry = certification?.let { "US" },
+            certificationCountry = certification?.let { DISCOVER_REGION },
             certificationMode = certification?.let { CertificationModeDiscoverTvGet.EXACT },
         )
 
@@ -145,15 +147,14 @@ data class DiscoverFilter(
             voteAverageLte = voteAverageLte,
             voteCountGte = voteCountGte,
             voteCountLte = voteCountLte,
-            // TODO
-//            watchRegion = watchRegion,
-            watchRegion = networkIds?.let { "US" },
-            watchProviders = networkIds?.joinToString(",") { it.toString() },
+            watchRegion = networkIds?.let { DISCOVER_REGION },
+            // A pipe means any of the providers, a comma would mean all of them
+            watchProviders = networkIds?.joinToString("|") { it.toString() },
 //            status = status,
             certification = certification?.joinToString("|"),
 //            certificationGte = certificationGte,
 //            certificationLte = certificationLte,
-            certificationCountry = certification?.let { "US" },
+            certificationCountry = certification?.let { DISCOVER_REGION },
             certificationMode = certification?.let { SearchApi.CertificationModeDiscoverMoviesGet.EXACT },
         )
 }

@@ -25,6 +25,7 @@ import com.github.damontecres.wholphin.data.filter.StudioFilter
 import com.github.damontecres.wholphin.data.filter.VideoTypeFilter
 import com.github.damontecres.wholphin.data.filter.YearFilter
 import com.github.damontecres.wholphin.services.hilt.IoCoroutineScope
+import com.github.damontecres.wholphin.services.streamahead.DISCOVER_REGION
 import com.github.damontecres.wholphin.ui.showToast
 import com.mayakapps.kache.InMemoryKache
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -215,9 +216,8 @@ class FilterOptionCache
                 }
 
                 DiscoverMovieStudiosFilter -> {
-                    // TODO region
                     seerrService.api.otherApi
-                        .watchprovidersMoviesGet("US")
+                        .watchprovidersMoviesGet(DISCOVER_REGION)
                         .filter { it.name != null && it.id != null }
                         // TODO not what this is for
 //                        .sortedBy { it.displayPriority }
@@ -228,9 +228,8 @@ class FilterOptionCache
                 }
 
                 DiscoverTvStudiosFilter -> {
-                    // TODO region
                     seerrService.api.otherApi
-                        .watchprovidersTvGet("US")
+                        .watchprovidersTvGet(DISCOVER_REGION)
                         .filter { it.name != null && it.id != null }
 //                        .sortedBy { it.displayPriority }
                         .map {
@@ -245,12 +244,12 @@ class FilterOptionCache
                 }
 
                 DiscoverMovieContentRatingFilter -> {
-                    listOf("NR", "G", "PG", "PG-13", "R", "NC-17")
+                    listOf("U", "PG", "12A", "12", "15", "18")
                         .map { FilterValueOption(it, it) }
                 }
 
                 DiscoverTvContentRatingFilter -> {
-                    listOf("NR", "TV-Y", "TV-Y7", "TV-G", "TV-PG", "TV-14", "TV-MA")
+                    listOf("U", "PG", "12", "15", "18")
                         .map { FilterValueOption(it, it) }
                 }
 
