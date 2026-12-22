@@ -7,8 +7,6 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import timber.log.Timber
-import java.util.Locale
 
 /**
  * Represents a track in a media file along with information about whether the device can handle it natively or not
@@ -169,18 +167,4 @@ fun checkForSupport(tracks: Tracks): List<TrackSupport> =
                 )
             }
         }
-    }
-
-fun languageName(code: String?): String =
-    if (code == "und") {
-        "Unknown"
-    } else if (code != null) {
-        try {
-            Locale(code).displayLanguage
-        } catch (ex: Exception) {
-            Timber.w(ex, "Error in locale for '$code'")
-            code.uppercase()
-        }
-    } else {
-        "Unknown"
     }
