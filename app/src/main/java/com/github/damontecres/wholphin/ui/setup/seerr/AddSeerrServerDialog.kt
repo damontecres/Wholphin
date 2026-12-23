@@ -31,6 +31,7 @@ import com.github.damontecres.wholphin.ui.components.DialogParams
 import com.github.damontecres.wholphin.ui.components.DialogPopup
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.ScrollableDialog
+import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.preferences.rememberSeerrDialogBody
 import com.github.damontecres.wholphin.util.LoadingState
 
@@ -94,6 +95,7 @@ fun SeerrDialog(
                         initialUrl = state.initialUrl,
                         currentUsername = currentUser?.name,
                         status = state.serverConnectionStatus,
+                        quickConnectEnable = state.quickConnectEnable,
                         onSubmit = seerrVm::submitServer,
                         onResetStatus = seerrVm::resetStatus,
                         onDismissRequest = onDismissRequest,
@@ -157,11 +159,14 @@ fun AddSeerServerDialog(
     currentUsername: String?,
     initialUrl: String?,
     status: LoadingState,
+    quickConnectEnable: Boolean,
     onSubmit: (url: String, username: String, passwordOrApiKey: String, method: SeerrAuthMethod) -> Unit,
     onResetStatus: () -> Unit,
     onDismissRequest: () -> Unit,
+    authMethod: SeerrAuthMethod? = null,
 ) {
-    var authMethod by remember { mutableStateOf<SeerrAuthMethod?>(null) }
+    var authMethod by remember { mutableStateOf<SeerrAuthMethod?>(authMethod) }
+    var initialUrl by remember { mutableStateOf(initialUrl) }
     LaunchedEffect(status) {
         if (status is LoadingState.Success) {
             onDismissRequest.invoke()
@@ -202,8 +207,31 @@ fun AddSeerServerDialog(
             }
         }
 
+        SeerrAuthMethod.QUICK_CONNECT -> {
+            BasicDialog(
+                onDismissRequest = { authMethod = null },
+                properties = DialogProperties(usePlatformDefaultWidth = true),
+            ) {
+                AddSeerrServerQuickConnect(
+                    initialUrl = initialUrl ?: "",
+                    onSubmit = { url ->
+                        onSubmit.invoke(url, "", "", auth)
+                    },
+                    onUseDifferentUser = { newUrl ->
+                        if (newUrl.isNotNullOrBlank()) initialUrl = newUrl
+                        onResetStatus.invoke()
+                        authMethod = SeerrAuthMethod.JELLYFIN
+                    },
+                    username = currentUsername ?: "",
+                    status = status,
+                    modifier = Modifier.widthIn(min = 360.dp),
+                )
+            }
+        }
+
         null -> {
             ChooseSeerrLoginType(
+                quickConnectEnable = quickConnectEnable,
                 onDismissRequest = onDismissRequest,
                 onChoose = {
                     onResetStatus.invoke()
@@ -216,6 +244,7 @@ fun AddSeerServerDialog(
 
 @Composable
 fun ChooseSeerrLoginType(
+    quickConnectEnable: Boolean,
     onDismissRequest: () -> Unit,
     onChoose: (SeerrAuthMethod) -> Unit,
 ) {
@@ -231,7 +260,10 @@ fun ChooseSeerrLoginType(
                     ),
                     DialogItem(
                         text = stringResource(R.string.seerr_jellyfin_user),
-                        onClick = { onChoose.invoke(SeerrAuthMethod.JELLYFIN) },
+                        onClick = {
+                            val authMethod = if (quickConnectEnable) SeerrAuthMethod.QUICK_CONNECT else SeerrAuthMethod.JELLYFIN
+                            onChoose.invoke(authMethod)
+                        },
                     ),
                     DialogItem(
                         text = stringResource(R.string.seerr_local_user),

@@ -36,6 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -242,7 +245,10 @@ fun EditTextBox(
                     .defaultMinSize(
                         minWidth = TextFieldDefaults.MinWidth,
                         minHeight = height,
-                    ).height(height),
+                    ).height(height)
+                    .semantics {
+                        set(SemanticsProperties.Text, listOf(AnnotatedString(value)))
+                    },
             onValueChange = onValueChange,
             enabled = enabled,
             readOnly = readOnly,

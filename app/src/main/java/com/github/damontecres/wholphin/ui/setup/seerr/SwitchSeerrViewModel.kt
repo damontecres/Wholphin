@@ -8,8 +8,9 @@ import com.github.damontecres.wholphin.api.seerr.infrastructure.ClientException
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.SeerrAuthMethod
 import com.github.damontecres.wholphin.services.SeerrServerRepository
-import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.services.ServerPluginApi
+import com.github.damontecres.wholphin.services.hilt.StandardOkHttpClient
+import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.LoadingState
@@ -21,6 +22,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.authenticationApi
 import timber.log.Timber
 
 @HiltViewModel
@@ -28,32 +32,44 @@ class SwitchSeerrViewModel
     @Inject
     constructor(
         @param:ApplicationContext private val context: Context,
+        private val api: ApiClient,
+        @param:StandardOkHttpClient val okHttpClient: OkHttpClient,
         private val seerrServerRepository: SeerrServerRepository,
-        private val seerrService: SeerrService,
         private val serverRepository: ServerRepository,
         private val serverPluginApi: ServerPluginApi,
     ) : ViewModel() {
         val currentUser = serverRepository.currentUserFlow
-        val currentSeerrServer = seerrServerRepository.currentServer
 
         private val _state = MutableStateFlow<SwitchSeerrState>(SwitchSeerrState())
         val state: StateFlow<SwitchSeerrState> = _state
 
         init {
-            if (serverRepository.serverPluginInstalled.value) {
-                viewModelScope.launchIO {
-                    try {
-                        serverPluginApi.fetchSeerrSettings()?.serverUrl?.let { serverUrl ->
-                            _state.update { it.copy(initialUrl = serverUrl) }
+            viewModelScope.launchDefault {
+                val quickConnectJob =
+                    launchIO {
+                        try {
+                            val quickConnectEnabled by api.authenticationApi.getQuickConnectEnabled()
+                            _state.update { it.copy(quickConnectEnable = quickConnectEnabled) }
+                        } catch (ex: Exception) {
+                            Timber.e(ex, "Error fetching quick connect enabled")
+                            _state.update { it.copy(quickConnectEnable = false) }
                         }
-                    } catch (ex: Exception) {
-                        Timber.e(ex, "Error fetching seerr settings")
-                    } finally {
-                        _state.update { it.copy(loading = LoadingState.Success) }
                     }
-                }
-            } else {
-                // Nothing to check so set success
+                val serverPluginJob =
+                    launchIO {
+                        if (serverRepository.serverPluginInstalled.value) {
+                            try {
+                                serverPluginApi.fetchSeerrSettings()?.serverUrl?.let { serverUrl ->
+                                    _state.update { it.copy(initialUrl = serverUrl) }
+                                }
+                            } catch (ex: Exception) {
+                                Timber.e(ex, "Error fetching seerr settings")
+                                _state.update { it.copy(initialUrl = null) }
+                            }
+                        }
+                    }
+                quickConnectJob.join()
+                serverPluginJob.join()
                 _state.update { it.copy(loading = LoadingState.Success) }
             }
         }
@@ -129,6 +145,15 @@ class SwitchSeerrViewModel
                                 passwordOrApiKey,
                             )
                         }
+
+                        SeerrAuthMethod.QUICK_CONNECT -> {
+                            seerrServerRepository.addAndChangeServer(
+                                url.toString(),
+                                authMethod,
+                                serverRepository.currentUser?.name,
+                                null,
+                            )
+                        }
                     }
                     _state.update { it.copy(serverConnectionStatus = LoadingState.Success) }
                 } else {
@@ -176,6 +201,8 @@ data class SwitchSeerrState(
     val loading: LoadingState = LoadingState.Pending,
     val serverConnectionStatus: LoadingState = LoadingState.Pending,
     val initialUrl: String? = null,
+    val quickConnectStatus: LoadingState = LoadingState.Pending,
+    val quickConnectEnable: Boolean = false,
 )
 
 fun createUrls(url: String): List<HttpUrl> {

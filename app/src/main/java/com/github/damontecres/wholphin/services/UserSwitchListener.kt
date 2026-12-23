@@ -114,7 +114,7 @@ class UserSwitchListener
                                             seerrApi.update(server.url, seerrUser.credential?.decrypted)
                                             val userConfig =
                                                 if (seerrUser.authMethod != SeerrAuthMethod.API_KEY) {
-                                                    seerrLogin(
+                                                    seerrServerRepository.seerrLogin(
                                                         seerrApi.api,
                                                         seerrUser.authMethod,
                                                         seerrUser.username,
