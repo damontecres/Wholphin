@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,11 +42,14 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.core.DataStore
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.annotation.ExperimentalCoilApi
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.CrossfadePainter
 import coil3.compose.useExistingImageAsPlaceholder
 import coil3.request.ImageRequest
 import coil3.request.transitionFactory
@@ -60,7 +62,12 @@ import com.github.damontecres.wholphin.ui.CrossFadeFactory
 import com.github.damontecres.wholphin.ui.nav.TOP_SCRIM_ALPHA
 import com.github.damontecres.wholphin.ui.nav.TOP_SCRIM_END_FRACTION
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -72,7 +79,15 @@ class ScreensaverViewModel
         private val screensaverService: ScreensaverService,
         val preferencesDataStore: DataStore<AppPreferences>,
     ) : ViewModel() {
-        val currentItem = screensaverService.createItemFlow(viewModelScope)
+        // The exit animation can still be composed when the activity wakes up.
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val currentItem =
+            screensaverService.state
+                .map { it.show }
+                .distinctUntilChanged()
+                .flatMapLatest { show ->
+                    if (show) screensaverService.createItemFlow(viewModelScope) else emptyFlow()
+                }
     }
 
 sealed interface ScreensaverItem {
@@ -96,7 +111,7 @@ fun AppScreensaver(
     modifier: Modifier = Modifier,
     viewModel: ScreensaverViewModel = hiltViewModel(),
 ) {
-    val currentItem by viewModel.currentItem.collectAsState(null)
+    val currentItem by viewModel.currentItem.collectAsStateWithLifecycle(initialValue = null)
     AppScreensaverContent(
         currentItem = currentItem,
         showClock = prefs.interfacePreferences.screensaverPreference.showClock,
@@ -104,6 +119,16 @@ fun AppScreensaver(
         animate = prefs.interfacePreferences.screensaverPreference.animate,
         modifier = modifier,
     )
+}
+
+// An undrawn crossfade still references its start image. Carry only its destination into the next fade.
+internal fun screensaverImageTransform(state: AsyncImagePainter.State): AsyncImagePainter.State {
+    val painter = state.painter
+    return if (state is AsyncImagePainter.State.Loading && painter is CrossfadePainter) {
+        state.copy(painter = painter.end)
+    } else {
+        state
+    }
 }
 
 @OptIn(ExperimentalCoilApi::class)
@@ -160,6 +185,7 @@ fun AppScreensaverContent(
                             .transitionFactory(CrossFadeFactory(2000.milliseconds))
                             .useExistingImageAsPlaceholder(true)
                             .build(),
+                    transform = ::screensaverImageTransform,
                     contentDescription = null,
                     modifier =
                         Modifier
