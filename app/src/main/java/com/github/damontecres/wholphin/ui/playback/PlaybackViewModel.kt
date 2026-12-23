@@ -28,6 +28,7 @@ import androidx.media3.session.MediaSession
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.size.Size
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -47,6 +48,7 @@ import com.github.damontecres.wholphin.preferences.enabled
 import com.github.damontecres.wholphin.services.DatePlayedService
 import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.ImageUrlService
+import com.github.damontecres.wholphin.services.LiveTvChannelService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.PlayerFactory
@@ -157,6 +159,7 @@ class PlaybackViewModel
         private val imageUrlService: ImageUrlService,
         private val screensaverService: ScreensaverService,
         private val musicService: MusicService,
+        private val liveTvChannelService: LiveTvChannelService,
         @Assisted private val destination: Destination,
     ) : ViewModel(),
         Player.Listener,
@@ -417,7 +420,10 @@ class PlaybackViewModel
                 playNextUp()
             }
 
-            if (!isPlaylist) {
+            if (queriedItem.type == BaseItemKind.TV_CHANNEL) {
+                // For live TV, the "playlist" is the channel list so that channel up/down can surf it
+                loadChannelPlaylist(queriedItem.id)
+            } else if (!isPlaylist) {
                 val result = playlistCreator.createFrom(queriedItem)
                 if (result is PlaylistCreationResult.Success && result.playlist.items.isNotEmpty()) {
                     _state.update {
@@ -425,6 +431,63 @@ class PlaybackViewModel
                             playlist = Playlist(it.playlist.items + result.playlist.items),
                         )
                     }
+                }
+            }
+        }
+
+        /**
+         * Load the live TV channel list into the playlist so that channel up/down can move through it.
+         *
+         * Uses the same sorting as the TV guide so surfing order matches what the user sees there.
+         */
+        private suspend fun loadChannelPlaylist(currentChannelId: UUID) {
+            try {
+                val liveTvPrefs =
+                    preferences.appPreferences.interfacePreferences.liveTvPreferences
+                val sortByRecent = liveTvPrefs.sortByRecentlyWatched
+                val channels =
+                    liveTvChannelService
+                        .getChannels(
+                            sortByRecentlyWatched = sortByRecent,
+                            favoriteChannelsAtBeginning = liveTvPrefs.favoriteChannelsAtBeginning,
+                        ).map { PlaylistItem.Media(BaseItem(it, false)) }
+                if (channels.isEmpty()) {
+                    Timber.w("No live TV channels returned, channel surfing disabled")
+                    return
+                }
+                val index = channels.indexOfFirst { it.id == currentChannelId }.coerceAtLeast(0)
+                Timber.d("Loaded %d channels, current index %d", channels.size, index)
+                _state.update {
+                    it.copy(playlist = Playlist(channels), playlistIndex = index)
+                }
+            } catch (ex: Exception) {
+                Timber.e(ex, "Failed to load channel list, channel surfing disabled")
+            }
+        }
+
+        /**
+         * Move [delta] channels through the live TV channel list, stopping at either end.
+         */
+        fun changeChannel(delta: Int) {
+            if (delta == 0) return
+            viewModelScope.launchDefault {
+                playlistMutex.withLock {
+                    val state = state.value
+                    val items = state.playlist.items
+                    if (!state.isLiveTv || items.size < 2) {
+                        Timber.v("Not live TV or nothing to surf, ignoring channel change")
+                        return@withLock
+                    }
+                    val newIndex = state.playlistIndex + delta
+                    if (newIndex !in items.indices) {
+                        Timber.v("Already at the %s of the channel list", if (delta > 0) "end" else "start")
+                        return@withLock
+                    }
+                    val item = items[newIndex]
+                    Timber.i("Changing channel to index %d: %s", newIndex, item.id)
+                    _state.update { it.copy(playlistIndex = newIndex, nextUp = null) }
+                    playlistJob?.cancel()
+                    playlistJob = viewModelScope.launchDefault { play(item, 0) }
                 }
             }
         }
@@ -478,6 +541,7 @@ class PlaybackViewModel
                 this@PlaybackViewModel.itemId = item.id
 
                 val isLiveTv = item.type == BaseItemKind.TV_CHANNEL
+                _state.update { it.copy(isLiveTv = isLiveTv) }
                 val base = item.data
 
                 // Use the provided playback parameters or else check if the database has some
@@ -1109,6 +1173,16 @@ class PlaybackViewModel
             }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED && state.value.isLiveTv) {
+                // The channel list is the playlist during live TV, so don't treat a dead
+                // stream as "next up" and zap the user to another channel
+                Timber.d("Live TV stream ended")
+                viewModelScope.launchDefault {
+                    showToast(context, context.getString(R.string.live_tv_stream_ended), Toast.LENGTH_SHORT)
+                }
+                navigationManager.goBack()
+                return
+            }
             if (playbackState == Player.STATE_ENDED) {
                 Timber.v("Playback state is STATE_ENDED")
                 viewModelScope.launchDefault {

@@ -35,6 +35,11 @@ class PlaybackKeyHandler(
     private val dpadSeekMode: DpadSeekMode,
     private val onSeekToNext: () -> Unit,
     private val onPSeekToPrevious: () -> Unit,
+    /**
+     * Whether channel up/down (and next/previous) should change live TV channels
+     */
+    private val channelKeysEnabled: () -> Boolean = { false },
+    private val onChangeChannel: (delta: Int) -> Unit = { },
 ) {
     private var leftHandledByRepeat = false
     private var rightHandledByRepeat = false
@@ -74,6 +79,8 @@ class PlaybackKeyHandler(
             } else {
                 // When controller is visible, its buttons will handle pulsing
             }
+        } else if (isChannelKey(it) && channelKeysEnabled.invoke()) {
+            onChangeChannel.invoke(if (it.key == Key.ChannelUp) 1 else -1)
         } else if (isMedia(it)) {
             when (it.key) {
                 Key.MediaPlay, Key.MediaPause, Key.MediaPlayPause -> {
@@ -91,11 +98,19 @@ class PlaybackKeyHandler(
                 }
 
                 Key.MediaNext -> {
-                    onSeekToNext.invoke()
+                    if (channelKeysEnabled.invoke()) {
+                        onChangeChannel.invoke(1)
+                    } else {
+                        onSeekToNext.invoke()
+                    }
                 }
 
                 Key.MediaPrevious -> {
-                    onPSeekToPrevious.invoke()
+                    if (channelKeysEnabled.invoke()) {
+                        onChangeChannel.invoke(-1)
+                    } else {
+                        onPSeekToPrevious.invoke()
+                    }
                 }
 
                 Key.Captions -> {
