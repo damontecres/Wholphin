@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.data.model.RelativeMediaStream
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoice
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
 import com.github.damontecres.wholphin.data.model.TrackIndex
+import com.github.damontecres.wholphin.preferences.MaxResolution
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.StreamChoiceResult
 import com.github.damontecres.wholphin.services.StreamChoiceService
@@ -90,7 +91,10 @@ class ItemPlaybackRepository
             )
             val source =
                 item.data.mediaSources?.firstOrNull { it.id?.toUUIDOrNull() == itemPlayback?.sourceId }
-                    ?: streamChoiceService.chooseSource(item.data.mediaSources.orEmpty())
+                    ?: streamChoiceService.chooseSource(
+                        item.data.mediaSources.orEmpty(),
+                        MaxResolution.fromValue(prefs.appPreferences.playbackPreferences.overrides.maxResolution),
+                    )
             if (source != null) {
                 val audioResult =
                     streamChoiceService.chooseAudioStream(
