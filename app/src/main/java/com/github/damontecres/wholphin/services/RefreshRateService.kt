@@ -19,7 +19,9 @@ import org.jellyfin.sdk.model.api.MediaStreamType
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -145,10 +147,13 @@ class RefreshRateService
         }
 
         companion object {
+            // Slightly wider than the difference between integer and 1000/1001 rates.
+            private const val FRAME_RATE_TOLERANCE = 0.0011
+
             /**
              * Find the best display mode for the given stream & preferences
              *
-             * @param displayModes candidates that are sorted by resolution and frame rate descending
+             * @param displayModes candidates sorted by descending pixel count and ascending refresh rate
              */
             fun findDisplayMode(
                 displayModes: List<DisplayMode>,
@@ -158,63 +163,79 @@ class RefreshRateService
                 refreshRateSwitch: Boolean,
                 resolutionSwitch: Boolean,
             ): DisplayMode? {
+                if (!targetFrameRate.isFinite()) return null
                 val streamRate = targetFrameRate.times(1000).roundToInt()
-//                Timber.v("display modes: %s", displayModes.joinToString("\n"))
-                val candidates =
-                    if (refreshRateSwitch) {
-                        displayModes
-                            .filterNot { it.physicalHeight < streamHeight || it.physicalWidth < streamWidth }
-                            .filter { frameRateMatches(it.refreshRateRounded, streamRate) }
-                    } else {
-                        displayModes
-                            .filterNot { it.physicalHeight < streamHeight || it.physicalWidth < streamWidth }
-                    }
-//                Timber.v("display modes candidates: %s", candidates.joinToString("\n"))
-                return if (!resolutionSwitch) {
-                    candidates
-                        .filter { it.refreshRateRounded == streamRate }
-                        .maxByOrNull { it.physicalWidth * it.physicalHeight }
-                        ?: candidates.maxByOrNull { it.physicalWidth * it.physicalHeight }
-                } else {
-                    // Exact resolution & frame rate
-                    candidates.firstOrNull {
-                        it.physicalWidth == streamWidth &&
-                            it.physicalHeight == streamHeight &&
-                            it.refreshRateRounded == streamRate
-                    }
-                        // Next highest resolution, exact frame rate
-                        ?: candidates.lastOrNull {
-                            it.physicalWidth >= streamWidth &&
-                                it.physicalHeight >= streamHeight &&
-                                it.refreshRateRounded == streamRate
-                        }
-                        // Exact resolution, acceptable frame rate
-                        ?: candidates.lastOrNull {
-                            it.physicalWidth == streamWidth &&
-                                it.physicalHeight == streamHeight &&
-                                frameRateMatches(it.refreshRateRounded, streamRate)
-                        }
-                        // Next highest resolution, acceptable frame rate
-                        ?: candidates.lastOrNull {
-                            it.physicalWidth >= streamWidth &&
-                                it.physicalHeight >= streamHeight &&
-                                frameRateMatches(it.refreshRateRounded, streamRate)
-                        }
-                        // Fall back to largest resolution, exact frame rate
-                        ?: candidates
-                            .filter { it.refreshRateRounded == streamRate }
-                            .maxByOrNull { it.physicalWidth * it.physicalHeight }
-                        // Finally, just the highest resolution
-                        ?: candidates.maxByOrNull { it.physicalWidth * it.physicalHeight }
+                if (streamRate <= 0) return null
+                val tolerance = if (refreshRateSwitch) FRAME_RATE_TOLERANCE else 0.0
+                val candidates = displayModes.filter { it.physicalWidth >= streamWidth && it.physicalHeight >= streamHeight }
+
+                fun oneToOneError(mode: DisplayMode) = frameRateError(mode.refreshRateRounded, streamRate.toDouble(), tolerance)
+
+                val oneToOne = candidates.filter { oneToOneError(it).isFinite() }
+                if (oneToOne.isNotEmpty()) {
+                    return oneToOne.atPreferredResolution(resolutionSwitch).minByOrNull(::oneToOneError)
+                }
+
+                if (!refreshRateSwitch) {
+                    if (!resolutionSwitch) return candidates.largestMode()
+                    return candidates.lastOrNull { frameRateMatches(it.refreshRateRounded, streamRate, tolerance) }
+                        ?: candidates.largestMode()
+                }
+
+                // Prefer even a near integer multiple over exact 3:2 pulldown.
+                val compatible = candidates.filter { frameRateMatches(it.refreshRateRounded, streamRate) }
+                return compatible.atPreferredResolution(resolutionSwitch).minWithOrNull(
+                    compareBy<DisplayMode> { integerMultipleError(it.refreshRateRounded, streamRate, tolerance) }
+                        .thenBy { pulldownError(it.refreshRateRounded, streamRate, tolerance) },
+                )
+            }
+
+            private fun List<DisplayMode>.largestMode(): DisplayMode? = maxByOrNull { it.physicalWidth * it.physicalHeight }
+
+            private fun List<DisplayMode>.atPreferredResolution(resolutionSwitch: Boolean): Sequence<DisplayMode> {
+                val preferred = (if (resolutionSwitch) lastOrNull() else largestMode()) ?: return emptySequence()
+                return asSequence().filter {
+                    it.physicalWidth == preferred.physicalWidth && it.physicalHeight == preferred.physicalHeight
                 }
             }
 
             fun frameRateMatches(
                 refreshRateRounded: Int,
                 streamRate: Int,
-            ): Boolean {
-                return refreshRateRounded % streamRate == 0 || // Exact multiple
-                    refreshRateRounded == (streamRate * 2.5).roundToInt() // eg 24 & 60fps
+            ): Boolean = frameRateMatches(refreshRateRounded, streamRate, FRAME_RATE_TOLERANCE)
+
+            private fun frameRateMatches(
+                refreshRate: Int,
+                streamRate: Int,
+                tolerance: Double,
+            ): Boolean =
+                integerMultipleError(refreshRate, streamRate, tolerance).isFinite() ||
+                    pulldownError(refreshRate, streamRate, tolerance).isFinite()
+
+            private fun integerMultipleError(
+                refreshRate: Int,
+                streamRate: Int,
+                tolerance: Double,
+            ): Double {
+                if (streamRate <= 0) return Double.POSITIVE_INFINITY
+                val multiple = (refreshRate.toDouble() / streamRate).roundToInt()
+                return frameRateError(refreshRate, streamRate.toDouble() * multiple, tolerance)
+            }
+
+            private fun pulldownError(
+                refreshRate: Int,
+                streamRate: Int,
+                tolerance: Double,
+            ): Double = frameRateError(refreshRate, (streamRate * 2.5).roundToLong().toDouble(), tolerance)
+
+            private fun frameRateError(
+                refreshRate: Int,
+                targetRate: Double,
+                tolerance: Double,
+            ): Double {
+                if (refreshRate <= 0 || targetRate <= 0) return Double.POSITIVE_INFINITY
+                val error = abs(refreshRate - targetRate)
+                return if (error <= targetRate * tolerance) error else Double.POSITIVE_INFINITY
             }
         }
     }
