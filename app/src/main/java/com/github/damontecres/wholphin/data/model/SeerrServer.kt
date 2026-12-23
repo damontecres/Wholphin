@@ -8,7 +8,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
-import com.github.damontecres.wholphin.ui.isNotNullOrBlank
+import com.github.damontecres.wholphin.data.EncryptedString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import org.jellyfin.sdk.model.serializer.UUIDSerializer
@@ -55,11 +55,11 @@ data class SeerrUser(
     val serverId: Int,
     val authMethod: SeerrAuthMethod,
     val username: String?,
-    val password: String?,
-    val credential: String?,
+    val password: EncryptedString?,
+    val credential: EncryptedString?,
 ) {
     override fun toString(): String =
-        "SeerrUser(jellyfinUserRowId=$jellyfinUserRowId, serverId=$serverId, authMethod=$authMethod, username=$username, password?=${password.isNotNullOrBlank()}, credential?=${credential.isNotNullOrBlank()})"
+        "SeerrUser(jellyfinUserRowId=$jellyfinUserRowId, serverId=$serverId, authMethod=$authMethod, username=$username, password?=${password != null}, credential?=${credential != null})"
 }
 
 /**

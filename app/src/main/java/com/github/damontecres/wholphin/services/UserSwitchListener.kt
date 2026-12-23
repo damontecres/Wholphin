@@ -111,14 +111,14 @@ class UserSwitchListener
                                     if (server != null) {
                                         Timber.i("Found a seerr user & server")
                                         try {
-                                            seerrApi.update(server.url, seerrUser.credential)
+                                            seerrApi.update(server.url, seerrUser.credential?.decrypted)
                                             val userConfig =
                                                 if (seerrUser.authMethod != SeerrAuthMethod.API_KEY) {
                                                     seerrLogin(
                                                         seerrApi.api,
                                                         seerrUser.authMethod,
                                                         seerrUser.username,
-                                                        seerrUser.password,
+                                                        seerrUser.password?.decrypted,
                                                     )
                                                 } else {
                                                     seerrApi.api.usersApi.authMeGet()
