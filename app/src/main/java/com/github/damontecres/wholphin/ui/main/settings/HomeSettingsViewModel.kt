@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.GetItemsFilter
 import com.github.damontecres.wholphin.data.model.HasHomeRowTitle
 import com.github.damontecres.wholphin.data.model.HomePageSettings
 import com.github.damontecres.wholphin.data.model.HomeRowConfig
@@ -406,6 +407,11 @@ class HomeSettingsViewModel
                                     HomeRowConfig.ByParent(
                                         parentId = library.itemId,
                                         title = library.name,
+                                        recursive = true,
+                                        filter =
+                                            library.collectionType.topLevelKind?.let {
+                                                GetItemsFilter(includeItemTypes = listOf(it))
+                                            } ?: GetItemsFilter(),
                                     ),
                             )
                         }
@@ -987,3 +993,23 @@ data class Library(
     val collectionType: CollectionType,
     val isRecordingFolder: Boolean,
 )
+
+/**
+ * Return the "top level" [BaseItemKind] for a [CollectionType], eg [CollectionType.TVSHOWS] -> [BaseItemKind.SERIES]
+ */
+private val CollectionType.topLevelKind: BaseItemKind? get() =
+    when (this) {
+        CollectionType.UNKNOWN -> null
+        CollectionType.MOVIES -> BaseItemKind.MOVIE
+        CollectionType.TVSHOWS -> BaseItemKind.SERIES
+        CollectionType.MUSIC -> BaseItemKind.MUSIC_ALBUM
+        CollectionType.MUSICVIDEOS -> BaseItemKind.MUSIC_VIDEO
+        CollectionType.TRAILERS -> BaseItemKind.TRAILER
+        CollectionType.HOMEVIDEOS -> BaseItemKind.VIDEO
+        CollectionType.BOXSETS -> BaseItemKind.BOX_SET
+        CollectionType.BOOKS -> BaseItemKind.BOOK
+        CollectionType.PHOTOS -> BaseItemKind.PHOTO_ALBUM
+        CollectionType.LIVETV -> BaseItemKind.TV_CHANNEL
+        CollectionType.PLAYLISTS -> BaseItemKind.PLAYLIST
+        CollectionType.FOLDERS -> BaseItemKind.FOLDER
+    }

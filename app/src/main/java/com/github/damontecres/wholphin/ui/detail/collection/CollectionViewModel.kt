@@ -354,8 +354,9 @@ class CollectionViewModel
 
         suspend fun getPossibleFilterValues(filterOption: ItemFilterBy<*>): List<FilterValueOption> =
             filterOptionCache.getFilterOptionValues(
-                itemId,
-                filterOption,
+                parentId = itemId,
+                includeItemTypes = typesInCollection,
+                filterOption = filterOption,
             )
 
         suspend fun letterPosition(letter: Char): Int =

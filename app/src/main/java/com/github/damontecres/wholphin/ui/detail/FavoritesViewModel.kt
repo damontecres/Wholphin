@@ -652,10 +652,10 @@ class FavoritesViewModel
             }
 
             override suspend fun getFilterOptionValues(filterOption: ItemFilterBy<*>): List<FilterValueOption> =
-                // TODO use includeItemTypes?
                 filterOptionCache.getFilterOptionValues(
-                    null,
-                    filterOption,
+                    parentId = null,
+                    includeItemTypes = listOf(type),
+                    filterOption = filterOption,
                 )
 
             override suspend fun positionOfLetter(letter: Char): Int? =

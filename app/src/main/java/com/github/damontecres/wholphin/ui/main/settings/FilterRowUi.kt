@@ -37,6 +37,7 @@ import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.FilterOptionTitle
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.SelectedLeadingContent
+import com.github.damontecres.wholphin.ui.components.baseItemKinds
 import com.github.damontecres.wholphin.ui.components.isFilterOptionSelected
 import com.github.damontecres.wholphin.ui.components.updateFilter
 import com.github.damontecres.wholphin.ui.launchDefault
@@ -70,7 +71,12 @@ class ByParentFilterViewModel
             _state.update { it.copy(possibleFilterValues = DataLoadingState.Loading) }
             viewModelScope.launchDefault {
                 try {
-                    val result = filterOptionCache.getFilterOptionValues(library?.itemId, filterBy)
+                    val result =
+                        filterOptionCache.getFilterOptionValues(
+                            parentId = library?.itemId,
+                            includeItemTypes = library?.collectionType?.baseItemKinds,
+                            filterOption = filterBy,
+                        )
                     _state.update { it.copy(possibleFilterValues = DataLoadingState.Success(result)) }
                 } catch (ex: CancellationException) {
                     throw ex

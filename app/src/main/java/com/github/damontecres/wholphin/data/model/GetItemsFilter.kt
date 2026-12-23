@@ -50,6 +50,8 @@ data class GetItemsFilter(
     val videoTypes: List<FilterVideoType>? = null,
     val years: List<Int>? = null,
     val decades: List<Int>? = null,
+    val audioLanguages: List<String>? = null,
+    val subtitleLanguages: List<String>? = null,
     val override: GetItemsFilterOverride = GetItemsFilterOverride.NONE,
 ) {
     /**
@@ -133,6 +135,8 @@ data class GetItemsFilter(
                     }
                 }
             },
+        audioLanguages = audioLanguages,
+        subtitleLanguages = subtitleLanguages,
     )
 
     fun applyTo(req: GetPersonsRequest) =
