@@ -59,10 +59,11 @@ class DiscoverSeriesViewModel
         private val navigationManager: NavigationManager,
         private val backdropService: BackdropService,
         val serverRepository: ServerRepository,
-        val seerrService: SeerrService,
-        private val seerrServerRepository: SeerrServerRepository,
+        override val seerrService: SeerrService,
+        override val seerrServerRepository: SeerrServerRepository,
         @Assisted val item: DiscoverItem,
-    ) : ViewModel() {
+    ) : ViewModel(),
+        DiscoverViewModel {
         @AssistedFactory
         interface Factory {
             fun create(item: DiscoverItem): DiscoverSeriesViewModel
@@ -239,49 +240,56 @@ class DiscoverSeriesViewModel
                 }
             Timber.v("seasonAvailability=%s", seasonAvailability)
             Timber.v("seasonStatus=%s", seasonStatus)
+            val showSpecials =
+                seerrServerRepository.current
+                    .firstOrNull()
+                    ?.serverConfig
+                    ?.enableSpecialEpisodes == true
             val requestSeasons =
-                seasonStatus.mapNotNull { (seasonNumber, status) ->
-                    tv.seasons?.firstOrNull { it.seasonNumber == seasonNumber }?.let {
-                        val availability =
-                            when (status) {
-                                RequestStatus.PENDING -> {
-                                    SeerrAvailability.PENDING
-                                }
+                seasonStatus
+                    .filter { it.key != 0 || showSpecials }
+                    .mapNotNull { (seasonNumber, status) ->
+                        tv.seasons?.firstOrNull { it.seasonNumber == seasonNumber }?.let {
+                            val availability =
+                                when (status) {
+                                    RequestStatus.PENDING -> {
+                                        SeerrAvailability.PENDING
+                                    }
 
-                                RequestStatus.APPROVED -> {
-                                    SeerrAvailability.PROCESSING
-                                }
+                                    RequestStatus.APPROVED -> {
+                                        SeerrAvailability.PROCESSING
+                                    }
 
-                                RequestStatus.DECLINED -> {
-                                    SeerrAvailability.UNKNOWN
-                                }
+                                    RequestStatus.DECLINED -> {
+                                        SeerrAvailability.UNKNOWN
+                                    }
 
-                                RequestStatus.FAILURE -> {
-                                    SeerrAvailability.UNKNOWN
-                                }
+                                    RequestStatus.FAILURE -> {
+                                        SeerrAvailability.UNKNOWN
+                                    }
 
-                                RequestStatus.UNKNOWN,
-                                RequestStatus.COMPLETED,
-                                -> {
-                                    seasonAvailability.getOrDefault(
-                                        seasonNumber,
-                                        SeerrAvailability.UNKNOWN,
-                                    )
+                                    RequestStatus.UNKNOWN,
+                                    RequestStatus.COMPLETED,
+                                    -> {
+                                        seasonAvailability.getOrDefault(
+                                            seasonNumber,
+                                            SeerrAvailability.UNKNOWN,
+                                        )
+                                    }
                                 }
-                            }
-                        val defaultEditable =
-                            availability != SeerrAvailability.AVAILABLE &&
-                                availability != SeerrAvailability.PARTIALLY_AVAILABLE &&
-                                availability != SeerrAvailability.PROCESSING &&
-                                availability != SeerrAvailability.BLOCKLISTED
-                        RequestSeason(
-                            season = it,
-                            status = status,
-                            availability = availability,
-                            editable = editable.getOrDefault(seasonNumber, defaultEditable),
-                        )
+                            val defaultEditable =
+                                availability != SeerrAvailability.AVAILABLE &&
+                                    availability != SeerrAvailability.PARTIALLY_AVAILABLE &&
+                                    availability != SeerrAvailability.PROCESSING &&
+                                    availability != SeerrAvailability.BLOCKLISTED
+                            RequestSeason(
+                                season = it,
+                                status = status,
+                                availability = availability,
+                                editable = editable.getOrDefault(seasonNumber, defaultEditable),
+                            )
+                        }
                     }
-                }
             Timber.v("Got %s seasons, is4k=%s", requestSeasons.size, is4k)
 //            requestSeasons.forEach {
 //                Timber.v(
@@ -443,6 +451,13 @@ class DiscoverSeriesViewModel
                         updateAvailability()
                     }
                 }
+            }
+        }
+
+        fun toggleBlocklist() {
+            viewModelScope.launchIO {
+                toggleBlocklist(context, item.id, state.value.availability)
+                init()
             }
         }
     }
