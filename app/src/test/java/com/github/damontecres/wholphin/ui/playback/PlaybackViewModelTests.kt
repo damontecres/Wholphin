@@ -8,7 +8,6 @@ import com.github.damontecres.wholphin.data.ItemPlaybackRepository
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.JellyfinServer
-import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.data.model.Playlist
 import com.github.damontecres.wholphin.data.model.PlaylistItem
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
@@ -38,6 +37,7 @@ import com.github.damontecres.wholphin.services.syncplay.SyncPlayManager
 import com.github.damontecres.wholphin.test.TestTracks
 import com.github.damontecres.wholphin.test.movie
 import com.github.damontecres.wholphin.test.playlist
+import com.github.damontecres.wholphin.test.user
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.successQueryResult
 import com.github.damontecres.wholphin.ui.successResponse
@@ -152,15 +152,8 @@ class PlaybackViewModelTests {
     private val userId = UUID.randomUUID()
     private val server =
         JellyfinServer(serverId, "test server", "http://localhost:8096", "10.11.11")
-    private val user =
-        JellyfinUser(
-            rowId = 1,
-            id = userId,
-            serverId = serverId,
-            name = "test-user",
-            accessToken = "token",
-            pin = "1234",
-        )
+    private val user = user(serverId, userId)
+
     private val userDto =
         ServerUserConfig(
             id = userId,

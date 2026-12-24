@@ -5,8 +5,10 @@ import com.github.damontecres.wholphin.api.seerr.model.AuthJellyfinPostRequest
 import com.github.damontecres.wholphin.api.seerr.model.AuthLocalPostRequest
 import com.github.damontecres.wholphin.api.seerr.model.PublicSettings
 import com.github.damontecres.wholphin.api.seerr.model.User
+import com.github.damontecres.wholphin.data.EncryptedString
 import com.github.damontecres.wholphin.data.SeerrServerDao
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.data.decrypt
 import com.github.damontecres.wholphin.data.model.SeerrAuthMethod
 import com.github.damontecres.wholphin.data.model.SeerrPermission
 import com.github.damontecres.wholphin.data.model.SeerrPluginLogin
@@ -134,7 +136,7 @@ class SeerrServerRepository
                             authMethod = SeerrAuthMethod.API_KEY,
                             username = null,
                             password = null,
-                            credential = apiKey,
+                            credential = EncryptedString.of(apiKey),
                         )
                     seerrServerDao.addUser(user)
 
@@ -160,7 +162,7 @@ class SeerrServerRepository
                 serverRepository.currentUser?.let { jellyfinUser ->
                     // TODO Need to update server early so that cookies are saved
                     seerrApi.update(server.url, null)
-                    val userConfig = seerrLogin(seerrApi.api, authMethod, username, password)
+                    val userConfig = seerrLogin(seerrApi.api, authMethod, username, decrypt(password))
 
                     val user =
                         SeerrUser(
@@ -168,7 +170,7 @@ class SeerrServerRepository
                             serverId = server.id,
                             authMethod = authMethod,
                             username = username,
-                            password = password,
+                            password = EncryptedString.of(password),
                             credential = null,
                         )
                     seerrServerDao.addUser(user)

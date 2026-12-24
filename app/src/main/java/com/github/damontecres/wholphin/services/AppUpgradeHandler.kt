@@ -528,5 +528,23 @@ class AppUpgradeHandler
                     }
                 }
             }
+
+            if (previous.isLessThan(Version.fromString("1.2.0-0-g0"))) {
+                // Force a re-save of all users so that the DB contains the encrypted strings
+                serverDao.getServers().flatMap { it.users }.forEach { user ->
+                    try {
+                        serverDao.addOrUpdateUser(user)
+                    } catch (ex: Exception) {
+                        Timber.e(ex, "Error saving %s", user.id)
+                    }
+                }
+                seerrServerDao.getServers().flatMap { it.users }.forEach { user ->
+                    try {
+                        seerrServerDao.addUser(user)
+                    } catch (ex: Exception) {
+                        Timber.e(ex, "Error saving seerr %s", user.jellyfinUserRowId)
+                    }
+                }
+            }
         }
     }
