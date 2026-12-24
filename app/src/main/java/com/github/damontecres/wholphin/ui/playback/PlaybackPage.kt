@@ -15,7 +15,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -52,6 +54,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -68,7 +71,9 @@ import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPlayPauseButtonState
 import androidx.media3.ui.compose.state.rememberPresentationState
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import androidx.tv.material3.surfaceColorAtElevation
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.mpv.MpvPlayer
 import com.github.damontecres.wholphin.preferences.AssPlaybackMode
 import com.github.damontecres.wholphin.preferences.DpadSeekMode
@@ -99,6 +104,8 @@ import com.github.damontecres.wholphin.util.Media3SubtitleOverride
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.model.api.GroupInfoDto
+import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.extensions.ticks
 import timber.log.Timber
 import kotlin.time.Duration
@@ -207,7 +214,9 @@ fun PlaybackPageContent(
         Modifier.resizeWithContentScale(contentScale, presentationState.videoSizeDp)
     val focusRequester = remember { FocusRequester() }
     val playPauseState = rememberPlayPauseButtonState(player)
-    val seekBarState = rememberSeekBarState(player, scope)
+    val seekBarState = rememberSeekBarState(player, scope, onSeek = viewModel::seekTo)
+    val syncPlayGroup by viewModel.syncPlayGroupInfo.collectAsState()
+    val syncPlayGroupState by viewModel.syncPlayGroupState.collectAsState()
 
     LaunchedEffect(Unit) {
         focusRequester.tryRequestFocus()
@@ -271,6 +280,8 @@ fun PlaybackPageContent(
                 dpadSeekMode = prefs.dpadSeekMode,
                 onSeekToNext = viewModel::playNextUp,
                 onPSeekToPrevious = viewModel::playPrevious,
+                onPlayPause = viewModel::togglePlayPause,
+                onSeekBy = viewModel::seekBy,
             )
         }
 
@@ -319,7 +330,16 @@ fun PlaybackPageContent(
                 if (pos < player.maxSeekToPreviousPosition && state.hasPrevious) {
                     viewModel.playPrevious()
                 } else {
-                    player.seekToPrevious()
+                    // Seek to the previous chapter through the group so all clients stay in
+                    // sync, mirroring the local player.seekToPrevious() behavior
+                    val previousChapterPosition = state.currentMediaInfo.chapters.lastOrNull {
+                        it.position.inWholeMilliseconds < pos
+                    }?.position?.inWholeMilliseconds
+                    if (previousChapterPosition != null) {
+                        viewModel.seekTo(previousChapterPosition)
+                    } else {
+                        player.seekToPrevious()
+                    }
                 }
             }
 
@@ -380,6 +400,22 @@ fun PlaybackPageContent(
                             Modifier
                                 .fillMaxSize()
                                 .background(AppColors.TransparentBlack25),
+                    )
+                }
+            }
+
+            if (syncPlayGroup != null) {
+                // Only show the indicator while the playback controls are visible
+                AnimatedVisibility(
+                    visible = controllerViewState.controlsVisible,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.TopCenter),
+                ) {
+                    SyncPlayIndicator(
+                        group = syncPlayGroup!!,
+                        state = syncPlayGroupState,
+                        modifier = Modifier.padding(16.dp),
                     )
                 }
             }
@@ -499,6 +535,9 @@ fun PlaybackPageContent(
                 currentSegment = state.currentSegment?.segment,
                 showClock = preferences.appPreferences.interfacePreferences.showClock,
                 analyticsState = state.analyticsState,
+                onPlayPause = viewModel::togglePlayPause,
+                onSeekTo = viewModel::seekTo,
+                onSeekBy = viewModel::seekBy,
             )
 
             var subtitleStyleAppliedForHdr by remember { mutableStateOf(state.currentMediaInfo.videoStream?.hdr == true) }
@@ -789,3 +828,47 @@ fun PlaybackPageContent(
         )
     }
 }
+
+/**
+ * An indicator shown during playback of the current SyncPlay group
+ */
+@Composable
+private fun SyncPlayIndicator(
+    group: GroupInfoDto,
+    state: GroupStateType?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            modifier
+                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = group.groupName,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        if (state != null) {
+            Text(
+                text = "· ${stringResource(state.stringRes())}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            text = "· ${group.participants.size}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun GroupStateType.stringRes(): Int =
+    when (this) {
+        GroupStateType.IDLE -> R.string.syncplay_state_idle
+        GroupStateType.WAITING -> R.string.syncplay_state_waiting
+        GroupStateType.PAUSED -> R.string.syncplay_state_paused
+        GroupStateType.PLAYING -> R.string.syncplay_state_playing
+    }

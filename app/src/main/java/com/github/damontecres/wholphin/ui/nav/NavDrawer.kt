@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -78,6 +79,7 @@ import com.github.damontecres.wholphin.services.NavDrawerService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SetupDestination
 import com.github.damontecres.wholphin.services.SetupNavigationManager
+import com.github.damontecres.wholphin.services.syncplay.SyncPlayManager
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.components.TimeDisplay
 import com.github.damontecres.wholphin.ui.enableMarquee
@@ -91,11 +93,15 @@ import com.github.damontecres.wholphin.ui.toServerString
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.sdk.model.api.GroupInfoDto
 import timber.log.Timber
 import java.util.UUID
 import javax.inject.Inject
@@ -110,8 +116,19 @@ class NavDrawerViewModel
         val setupNavigationManager: SetupNavigationManager,
         val backdropService: BackdropService,
         private val musicService: MusicService,
+        private val syncPlayManager: SyncPlayManager,
     ) : ViewModel() {
         val serviceState = navDrawerService.state
+
+        /**
+         * Whether the SyncPlay page is available (enabled in the settings and the server supports it)
+         */
+        val syncPlayEnabled: StateFlow<Boolean> =
+            combine(syncPlayManager.isFeatureEnabled, syncPlayManager.isServerSupported) { enabled, supported ->
+                enabled && supported
+            }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+        val syncPlayGroup: StateFlow<GroupInfoDto?> = syncPlayManager.groupInfo
 
         private val _state = MutableStateFlow(NavDrawerState())
         val state: StateFlow<NavDrawerState> = _state
@@ -382,6 +399,8 @@ fun NavDrawer(
                                     ),
                         )
                     }
+                    val syncPlayEnabled by viewModel.syncPlayEnabled.collectAsState()
+                    val syncPlayGroup by viewModel.syncPlayGroup.collectAsState()
                     LazyColumn(
                         state = navDrawerListState,
                         contentPadding = PaddingValues(0.dp),
@@ -519,23 +538,44 @@ fun NavDrawer(
                                 )
                             }
                         }
+                        // The arrangement bottom-aligns the last item, so the syncplay entry
+                        // and settings are a single item to keep them adjacent to the bottom
                         item {
-                            val interactionSource = remember { MutableInteractionSource() }
-                            IconNavItem(
-                                text = stringResource(R.string.settings),
-                                icon = Icons.Default.Settings,
-                                selected = false,
-                                drawerOpen = isOpen,
-                                interactionSource = interactionSource,
-                                onClick = {
-                                    viewModel.navigationManager.navigateTo(
-                                        Destination.Settings(
-                                            PreferenceScreenOption.BASIC,
-                                        ),
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(spacedBy),
+                            ) {
+                                if (syncPlayEnabled) {
+                                    val interactionSource = remember { MutableInteractionSource() }
+                                    IconNavItem(
+                                        text = stringResource(R.string.syncplay),
+                                        subtext = syncPlayGroup?.groupName,
+                                        icon = ImageVector.vectorResource(R.drawable.baseline_groups_24),
+                                        selected = false,
+                                        drawerOpen = isOpen,
+                                        interactionSource = interactionSource,
+                                        onClick = {
+                                            viewModel.navigationManager.navigateTo(Destination.SyncPlay)
+                                        },
+                                        modifier = Modifier,
                                     )
-                                },
-                                modifier = Modifier,
-                            )
+                                }
+                                val interactionSource = remember { MutableInteractionSource() }
+                                IconNavItem(
+                                    text = stringResource(R.string.settings),
+                                    icon = Icons.Default.Settings,
+                                    selected = false,
+                                    drawerOpen = isOpen,
+                                    interactionSource = interactionSource,
+                                    onClick = {
+                                        viewModel.navigationManager.navigateTo(
+                                            Destination.Settings(
+                                                PreferenceScreenOption.BASIC,
+                                            ),
+                                        )
+                                    },
+                                    modifier = Modifier,
+                                )
+                            }
                         }
                     }
                 }

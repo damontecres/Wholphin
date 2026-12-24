@@ -154,6 +154,9 @@ fun PlaybackControls(
     modifier: Modifier = Modifier,
     initialFocusRequester: FocusRequester = remember { FocusRequester() },
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    onPlayPause: (() -> Unit)? = null,
+    onSeekTo: ((Long) -> Unit)? = null,
+    onSeekBy: ((Long) -> Unit)? = null,
     playMethod: PlayMethod? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -214,6 +217,9 @@ fun PlaybackControls(
                 seekForward = seekForward,
                 skipBackOnResume = skipBackOnResume,
                 modifier = Modifier.align(Alignment.Center),
+                onPlayPause = onPlayPause,
+                onSeekTo = onSeekTo,
+                onSeekBy = onSeekBy,
             )
 
             Row(
@@ -223,7 +229,8 @@ fun PlaybackControls(
                     TextButton(
                         stringRes = segment.type.skipStringRes,
                         onClick = {
-                            player.seekTo(segment.endTicks.ticks.inWholeMilliseconds)
+                            val seekToMs = segment.endTicks.ticks.inWholeMilliseconds
+                            onSeekTo?.invoke(seekToMs) ?: player.seekTo(seekToMs)
                         },
                         modifier =
                             Modifier
@@ -408,6 +415,9 @@ fun PlaybackButtons(
     skipBackOnResume: Duration?,
     seekForward: Duration,
     modifier: Modifier = Modifier,
+    onPlayPause: (() -> Unit)? = null,
+    onSeekTo: ((Long) -> Unit)? = null,
+    onSeekBy: ((Long) -> Unit)? = null,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
@@ -427,7 +437,7 @@ fun PlaybackButtons(
                 iconRes = R.drawable.baseline_fast_rewind_24,
                 onClick = {
                     onControllerInteraction.invoke()
-                    player.seekBack(seekBack)
+                    onSeekBy?.invoke(-seekBack.inWholeMilliseconds) ?: player.seekBack(seekBack)
                 },
                 onControllerInteraction = onControllerInteraction,
             )
@@ -436,14 +446,17 @@ fun PlaybackButtons(
                 iconRes = if (showPlay) R.drawable.baseline_play_arrow_24 else R.drawable.baseline_pause_24,
                 onClick = {
                     onControllerInteraction.invoke()
-                    if (showPlay) {
-                        player.play()
-                        skipBackOnResume?.let {
-                            player.seekBack(it)
+                    onPlayPause?.invoke()
+                        ?: run {
+                            if (showPlay) {
+                                player.play()
+                                skipBackOnResume?.let {
+                                    player.seekBack(it)
+                                }
+                            } else {
+                                player.pause()
+                            }
                         }
-                    } else {
-                        player.pause()
-                    }
                 },
                 onControllerInteraction = onControllerInteraction,
             )
@@ -451,7 +464,7 @@ fun PlaybackButtons(
                 iconRes = R.drawable.baseline_fast_forward_24,
                 onClick = {
                     onControllerInteraction.invoke()
-                    player.seekForward(seekForward)
+                    onSeekBy?.invoke(seekForward.inWholeMilliseconds) ?: player.seekForward(seekForward)
                 },
                 onControllerInteraction = onControllerInteraction,
             )

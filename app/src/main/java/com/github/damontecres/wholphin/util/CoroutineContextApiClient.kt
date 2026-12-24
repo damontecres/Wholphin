@@ -83,5 +83,5 @@ class CoroutineContextApiClientFactory(
     override fun create(
         clientOptions: HttpClientOptions,
         scope: CoroutineScope,
-    ): SocketConnection = factory.create(clientOptions, scope)
+    ): SocketConnection = LosslessSocketConnection(factory.createClient(clientOptions))
 }

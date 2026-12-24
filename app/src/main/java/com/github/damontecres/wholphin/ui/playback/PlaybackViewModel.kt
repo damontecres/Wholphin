@@ -44,6 +44,7 @@ import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
 import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.preferences.enabled
+import com.github.damontecres.wholphin.preferences.skipBackOnResume
 import com.github.damontecres.wholphin.services.DatePlayedService
 import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.ImageUrlService
@@ -56,6 +57,9 @@ import com.github.damontecres.wholphin.services.RefreshRateService
 import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
+import com.github.damontecres.wholphin.services.syncplay.SyncPlayManager
+import com.github.damontecres.wholphin.services.syncplay.SyncPlayPlayerController
+import com.github.damontecres.wholphin.services.syncplay.millisToTicks
 import com.github.damontecres.wholphin.ui.formatBitrate
 import com.github.damontecres.wholphin.ui.gt
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
@@ -65,7 +69,6 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.onMain
 import com.github.damontecres.wholphin.ui.preferences.subtitle.SubtitleSettings.applyToMpv
 import com.github.damontecres.wholphin.ui.seekBack
-import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
@@ -109,6 +112,8 @@ import org.jellyfin.sdk.api.client.extensions.videoApi
 import org.jellyfin.sdk.api.sockets.subscribe
 import org.jellyfin.sdk.model.DeviceInfo
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.GroupInfoDto
+import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.jellyfin.sdk.model.api.MediaStreamType
@@ -157,10 +162,12 @@ class PlaybackViewModel
         private val imageUrlService: ImageUrlService,
         private val screensaverService: ScreensaverService,
         private val musicService: MusicService,
+        private val syncPlayManager: SyncPlayManager,
         @Assisted private val destination: Destination,
     ) : ViewModel(),
         Player.Listener,
-        AnalyticsListener {
+        AnalyticsListener,
+        SyncPlayPlayerController {
         @AssistedFactory
         interface Factory {
             fun create(destination: Destination): PlaybackViewModel
@@ -184,6 +191,16 @@ class PlaybackViewModel
 
         private val _state = MutableStateFlow(PlaybackState())
         val state: StateFlow<PlaybackState> = _state
+
+        /**
+         * The SyncPlay group the user is currently in, or null if not in a group
+         */
+        val syncPlayGroupInfo: StateFlow<GroupInfoDto?> = syncPlayManager.groupInfo
+
+        /**
+         * The current SyncPlay group's state, or null if not in a group
+         */
+        val syncPlayGroupState: StateFlow<GroupStateType?> = syncPlayManager.groupState
 
         internal lateinit var preferences: UserPreferences
         internal lateinit var itemId: UUID
@@ -283,7 +300,10 @@ class PlaybackViewModel
                 MediaSessionPlayer(
                     player,
                     preferences.appPreferences.playbackPreferences,
-                )
+                ) { skipBack ->
+                    // Route through the group so all clients skip back together
+                    seekBy(-skipBack.inWholeMilliseconds)
+                }
             mediaSession = playerFactory.createMediaSession(sessionPlayer)
         }
 
@@ -291,6 +311,9 @@ class PlaybackViewModel
          * Initialize from the UI to start playback
          */
         private suspend fun init() {
+            // Attach early: in a SyncPlay group playback starts from the group's queue
+            // update, which can arrive before a local player is created
+            syncPlayManager.attachController(this)
             musicService.stop()
             this.preferences = userPreferencesService.getCurrent()
             val maxBitrate =
@@ -382,9 +405,11 @@ class PlaybackViewModel
 
             viewModelScope.launch(ExceptionHandler()) { controllerViewState.observe() }
 
+            // If in a SyncPlay group, the group drives playback, so skip intros
+            val inSyncGroup = syncPlayManager.inGroup
             val intros =
                 // If not resuming playback & cinema mode is enabled, get potential intros
-                if (positionMs == 0L && preferences.appPreferences.playbackPreferences.cinemaMode) {
+                if (!inSyncGroup && positionMs == 0L && preferences.appPreferences.playbackPreferences.cinemaMode) {
                     api.libraryApi
                         .getIntros(
                             itemId = playlistItem.id,
@@ -407,16 +432,8 @@ class PlaybackViewModel
                     playlistItem
                 }
 
-            val played =
-                play(
-                    firstItem,
-                    positionMs,
-                    forceTranscoding,
-                )
-            if (!played) {
-                playNextUp()
-            }
-
+            // Extend the playlist with the remaining items. Done before starting playback so the
+            // full queue can be shared with the SyncPlay group
             if (!isPlaylist) {
                 val result = playlistCreator.createFrom(queriedItem)
                 if (result is PlaylistCreationResult.Success && result.playlist.items.isNotEmpty()) {
@@ -426,6 +443,27 @@ class PlaybackViewModel
                         )
                     }
                 }
+            }
+
+            val played =
+                if (inSyncGroup) {
+                    // Don't play locally; share the playlist with the group and playback starts
+                    // once the group's queue update is received
+                    syncPlayManager.startLocalPlayback(
+                        itemIds = state.value.playlist.items.map { it.id },
+                        startIndex = state.value.playlist.items.indexOfFirst { it.id == firstItem.id },
+                        startPositionTicks = positionMs.millisToTicks(),
+                    )
+                    true
+                } else {
+                    play(
+                        firstItem,
+                        positionMs,
+                        forceTranscoding,
+                    )
+                }
+            if (!played) {
+                playNextUp()
             }
         }
 
@@ -1109,9 +1147,22 @@ class PlaybackViewModel
             }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            when (playbackState) {
+                Player.STATE_BUFFERING -> syncPlayManager.onPlaybackStateBuffering()
+                Player.STATE_READY -> syncPlayManager.onPlaybackStateReady()
+            }
             if (playbackState == Player.STATE_ENDED) {
                 Timber.v("Playback state is STATE_ENDED")
                 viewModelScope.launchDefault {
+                    if (syncPlayManager.inGroup) {
+                        // Let the SyncPlay group advance, so all clients stay in sync
+                        if (state.value.hasNext) {
+                            syncPlayManager.requestNextItem()
+                        } else {
+                            navigationManager.goBack()
+                        }
+                        return@launchDefault
+                    }
                     when (val nextItem = state.value.nextItem()) {
                         is PlaylistItem.Intro -> {
                             Timber.v("Next item is intro, so playing immediately")
@@ -1228,7 +1279,9 @@ class PlaybackViewModel
                                             when (behavior) {
                                                 SkipSegmentBehavior.AUTO_SKIP -> {
                                                     if (autoSkippedSegments.add(currentSegment.id)) {
-                                                        onMain { player.seekTo(currentSegment.endTicks.ticks.inWholeMilliseconds + 1) }
+                                                        onMain {
+                                                            seekTo(currentSegment.endTicks.ticks.inWholeMilliseconds + 1)
+                                                        }
                                                     }
                                                     MediaSegmentState(currentSegment, true)
                                                 }
@@ -1267,7 +1320,7 @@ class PlaybackViewModel
                         _state.update { it.copy(currentSegment = it.currentSegment?.copy(interacted = true)) }
                     } else {
                         _state.update { it.copy(currentSegment = null) }
-                        onMain { player.seekTo(segment.endTicks.ticks.inWholeMilliseconds + 1) }
+                        onMain { seekTo(segment.endTicks.ticks.inWholeMilliseconds + 1) }
                     }
                 }
             }
@@ -1326,6 +1379,11 @@ class PlaybackViewModel
             }
 
         fun playNextUp() {
+            if (syncPlayManager.inGroup) {
+                // Let the SyncPlay group advance, so all clients stay in sync
+                syncPlayManager.requestNextItem()
+                return
+            }
             viewModelScope.launchDefault {
                 playlistMutex.withLock {
                     val state = state.value
@@ -1351,6 +1409,11 @@ class PlaybackViewModel
         }
 
         fun playPrevious() {
+            if (syncPlayManager.inGroup) {
+                // Let the SyncPlay group go back, so all clients stay in sync
+                syncPlayManager.requestPreviousItem()
+                return
+            }
             viewModelScope.launchDefault {
                 playlistMutex.withLock {
                     val state = state.value
@@ -1461,6 +1524,7 @@ class PlaybackViewModel
             Timber.v("release")
             disconnectPlayer()
             activityListener = null
+            syncPlayManager.detachController()
         }
 
         fun subscribeToWebSocket() {
@@ -1519,20 +1583,16 @@ class PlaybackViewModel
 
                     PlaystateCommand.SEEK -> {
                         request.seekPositionTicks?.ticks?.let {
-                            player.seekTo(it.inWholeMilliseconds)
+                            seekTo(it.inWholeMilliseconds)
                         }
                     }
 
                     PlaystateCommand.REWIND -> {
-                        player.seekBack(
-                            preferences.appPreferences.playbackPreferences.skipBackMs.milliseconds,
-                        )
+                        seekBy(-preferences.appPreferences.playbackPreferences.skipBackMs)
                     }
 
                     PlaystateCommand.FAST_FORWARD -> {
-                        player.seekForward(
-                            preferences.appPreferences.playbackPreferences.skipForwardMs.milliseconds,
-                        )
+                        seekBy(preferences.appPreferences.playbackPreferences.skipForwardMs)
                     }
 
                     PlaystateCommand.PLAY_PAUSE -> {
@@ -1687,6 +1747,58 @@ class PlaybackViewModel
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             screensaverService.keepScreenOn(isPlaying)
+            if (isPlaying) {
+                syncPlayManager.onPlaybackStarted()
+            }
+        }
+
+        /**
+         * Toggles play/pause. When in a SyncPlay group, the group is asked to pause/unpause so all
+         * clients stay in sync
+         */
+        fun togglePlayPause() {
+            if (syncPlayManager.inGroup) {
+                if (::player.isInitialized && player.isPlaying) {
+                    // Pause locally for immediate feedback, the group will confirm
+                    player.pause()
+                    syncPlayManager.requestPause()
+                } else {
+                    // Don't play locally until the group's unpause command is received
+                    syncPlayManager.requestUnpause()
+                }
+            } else {
+                val wasPlaying = player.isPlaying
+                Util.handlePlayPauseButtonAction(player)
+                if (!wasPlaying) {
+                    preferences.appPreferences.playbackPreferences.skipBackOnResume?.let {
+                        player.seekBack(it)
+                    }
+                }
+            }
+        }
+
+        /**
+         * Seeks to the given position. When in a SyncPlay group, the group is asked to seek so all
+         * clients stay in sync
+         */
+        fun seekTo(positionMs: Long) {
+            if (syncPlayManager.inGroup) {
+                syncPlayManager.requestSeek(positionMs)
+            } else {
+                player.seekTo(positionMs)
+            }
+        }
+
+        /**
+         * Seeks by the given offset from the current position. When in a SyncPlay group, the group
+         * is asked to seek so all clients stay in sync. The target is clamped to zero; the player
+         * clamps the upper bound to the seekable range itself (the duration is unknown, -1, for
+         * live streams)
+         */
+        fun seekBy(deltaMs: Long) {
+            if (!::player.isInitialized) return
+            val target = (player.currentPosition + deltaMs).coerceAtLeast(0L)
+            seekTo(target)
         }
 
         override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
@@ -1759,4 +1871,80 @@ class PlaybackViewModel
                 )
             }
         }
+
+        // region SyncPlayPlayerController
+
+        // The player may not exist yet (or at all, if playback setup failed), so guard every access
+
+        override suspend fun isPlaybackActive(): Boolean =
+            onMain { ::player.isInitialized && player.playbackState != Player.STATE_IDLE }
+
+        override suspend fun isPlaying(): Boolean =
+            onMain { ::player.isInitialized && player.isPlaying }
+
+        override suspend fun currentPositionMillis(): Long =
+            onMain { if (::player.isInitialized) player.currentPosition else 0L }
+
+        override suspend fun contentPositionMillis(): Long =
+            onMain { if (::player.isInitialized) player.contentPosition else 0L }
+
+        override suspend fun unpause() {
+            onMain { if (::player.isInitialized) player.play() }
+        }
+
+        override suspend fun pause() {
+            onMain { if (::player.isInitialized) player.pause() }
+        }
+
+        override suspend fun seek(positionMillis: Long) {
+            onMain { if (::player.isInitialized) player.seekTo(positionMillis) }
+        }
+
+        override suspend fun stop() {
+            onMain { if (::player.isInitialized) player.stop() }
+            navigationManager.goBack()
+        }
+
+        override suspend fun updateSyncPlayQueue(
+            items: List<BaseItem>,
+            playingIndex: Int,
+        ) {
+            onMain {
+                _state.update {
+                    it.copy(
+                        playlist = Playlist.fromMedia(items),
+                        playlistIndex = playingIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
+                    )
+                }
+            }
+        }
+
+        override suspend fun playPlaylistItemAt(
+            index: Int,
+            positionMillis: Long,
+        ) {
+            onMain {
+                val item = state.value.playlist.items.getOrNull(index)
+                if (item == null) {
+                    Timber.w("SyncPlay: no item at playlist index %d", index)
+                    return@onMain
+                }
+                _state.update { it.copy(playlistIndex = index) }
+                play(item, positionMillis)
+            }
+        }
+
+        override fun onPlaybackStarted() {
+            syncPlayManager.onPlaybackStarted()
+        }
+
+        override fun onPlaybackStateBuffering() {
+            syncPlayManager.onPlaybackStateBuffering()
+        }
+
+        override fun onPlaybackStateReady() {
+            syncPlayManager.onPlaybackStateReady()
+        }
+
+        // endregion
     }
