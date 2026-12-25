@@ -1,11 +1,14 @@
 package com.github.damontecres.wholphin.test
 
 import com.github.damontecres.wholphin.data.CurrentUser
+import com.github.damontecres.wholphin.data.EncryptedString
 import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.ibm.icu.impl.Assert
 import io.mockk.MockKMatcherScope
+import io.mockk.every
+import io.mockk.mockk
 import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
@@ -110,7 +113,7 @@ fun user(
     id = userId,
     serverId = serverId,
     name = "test-user",
-    accessToken = "token",
+    accessToken = mockAccessToken(),
     pin = null,
 )
 
@@ -131,6 +134,13 @@ fun currentUser(
     server(serverId),
     user(userId),
 )
+
+fun mockAccessToken(token: String = "token"): EncryptedString {
+    val mock = mockk<EncryptedString>()
+    every { mock.encrypted } returns token
+    every { mock.decrypted } returns token
+    return mock
+}
 
 /**
  * Asserts that the object is not null and is type `T`
