@@ -4,6 +4,7 @@ acra = "5.14.2"
 agp = "9.5.3"
 auto-service = "1.1.1"
 autoServiceKsp = "1.2.0"
+checker-qual = "3.43.0"
 desugar_jdk_libs = "2.1.5"
 hiltNavigationCompose = "1.4.0"
 hiltCompiler = "1.4.0"
@@ -94,6 +95,7 @@ androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstall
 
 auto-service-annotations = { module = "com.google.auto.service:auto-service-annotations", version.ref = "auto-service" }
 auto-service-ksp = { module = "dev.zacsweers.autoservice:auto-service-ksp", version.ref = "autoServiceKsp" }
+checker-qual = { module = "org.checkerframework:checker-qual", version.ref = "checker-qual" }
 desugar_jdk_libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugar_jdk_libs" }
 hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
 hilt-android-compiler = { module = "com.google.dagger:hilt-android-compiler", version.ref = "hilt" }

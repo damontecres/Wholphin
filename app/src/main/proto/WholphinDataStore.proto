@@ -274,6 +274,7 @@ message ExperimentalPreferences {
   bool prefer_dolby_vision_over_hdr10_plus = 5;
   bool convert_dolby_vision_profile_7 = 6;
   bool direct_play_invalid_dolby_vision = 7;
+  bool use_custom_dv_mkv_extractor = 8;
 }
 
 message AppPreferences {

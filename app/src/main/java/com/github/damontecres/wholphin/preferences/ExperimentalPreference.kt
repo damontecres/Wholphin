@@ -104,6 +104,17 @@ object ExperimentalPreference {
             },
             summary = R.string.disable_audio_offload_summary,
         )
+
+    val UseCustomDvMkvExtractor =
+        AppSwitchPreference<AppPreferences>(
+            title = R.string.use_custom_dv_mkv_extractor,
+            defaultValue = false,
+            getter = { it.experimentalPreferences.useCustomDvMkvExtractor },
+            setter = { prefs, value ->
+                prefs.updateExperimentalPreferences { useCustomDvMkvExtractor = value }
+            },
+            summary = R.string.use_custom_dv_mkv_extractor_summary,
+        )
 }
 
 val experimentalPreferences =
@@ -119,6 +130,7 @@ val experimentalPreferences =
                         ExperimentalPreference.DirectPlayInvalidDolbyVision,
                         ExperimentalPreference.PreferAc3ForSurround,
                         ExperimentalPreference.DisableAudioOffload,
+                        ExperimentalPreference.UseCustomDvMkvExtractor,
                     ),
             ),
         )
