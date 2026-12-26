@@ -31,6 +31,7 @@ import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.AssPlaybackMode
 import com.github.damontecres.wholphin.preferences.MediaExtensionStatus
 import com.github.damontecres.wholphin.preferences.PlayerBackend
+import com.github.damontecres.wholphin.preferences.enabled
 import com.github.damontecres.wholphin.preferences.get
 import com.github.damontecres.wholphin.services.hilt.AuthOkHttpClient
 import com.github.damontecres.wholphin.util.BitstreamFilter
@@ -42,6 +43,7 @@ import com.github.damontecres.wholphin.util.Hdr10PlusMaskingFilter
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.github.damontecres.wholphin.util.dvmkv.CustomDvExtractorsFactory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.factory.AssRenderersFactory
@@ -121,7 +123,9 @@ class PlayerFactory
                                 else -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
                             }
                         val dataSourceFactory = DefaultDataSource.Factory(context)
-                        val extractorsFactory = createExtractorsFactory()
+                        val useCustomDvMkvExtractor =
+                            appPreferences.experimentalPreferences.enabled { useCustomDvMkvExtractor }
+                        val extractorsFactory = createExtractorsFactory(useCustomDvMkvExtractor)
 
                         // Applied outermost so that a profile 7 track is advertised as 8.1 whichever
                         // extractor, media3's own or libass's Matroska replacement, produced it
@@ -240,10 +244,14 @@ class PlayerFactory
                 }
         }
 
-        private fun createExtractorsFactory() =
-            DefaultExtractorsFactory()
-                .setConstantBitrateSeekingEnabled(true)
-                .setConstantBitrateSeekingAlwaysEnabled(true)
+        private fun createExtractorsFactory(useCustomDvMkvExtractor: Boolean = false) =
+            if (useCustomDvMkvExtractor) {
+                CustomDvExtractorsFactory()
+            } else {
+                DefaultExtractorsFactory()
+                    .setConstantBitrateSeekingEnabled(true)
+                    .setConstantBitrateSeekingAlwaysEnabled(true)
+            }
 
         private fun createTrackSelector(
             tunneling: Boolean? = null,

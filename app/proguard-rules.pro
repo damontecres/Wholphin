@@ -25,3 +25,4 @@
 
 # Keep external/native functions
 -keep class com.suyashbelekar.exoplayerhdrutils.libdovi.LibDovi { *; }
+-keep class androidx.media3.decoder.** { *; }

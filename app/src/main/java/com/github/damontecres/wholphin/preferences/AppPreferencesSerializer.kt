@@ -197,6 +197,8 @@ class AppPreferencesSerializer
                                 videoTunnelingEnabled = false
                                 preferAc3Surround = ExperimentalPreference.PreferAc3ForSurround.defaultValue
                                 disableAudioOffload = ExperimentalPreference.DisableAudioOffload.defaultValue
+                                useCustomDvMkvExtractor =
+                                    ExperimentalPreference.UseCustomDvMkvExtractor.defaultValue
                                 preferDolbyVisionOverHdr10Plus =
                                     ExperimentalPreference.PreferDolbyVisionOverHdr10Plus.defaultValue
                                 convertDolbyVisionProfile7 =

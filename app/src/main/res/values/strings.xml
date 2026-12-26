@@ -415,6 +415,8 @@
     <string name="image_cache_size">Image disk cache size (MB)</string>
     <string name="disable_audio_offload">Disable audio hardware offload</string>
     <string name="disable_audio_offload_summary">Disabling offloading audio decoding may fix playback freezes on some devices</string>
+    <string name="use_custom_dv_mkv_extractor">Use custom MKV extractor (Dolby Vision)</string>
+    <string name="use_custom_dv_mkv_extractor_summary">Fixes Dolby Vision Profile 8.1 / HDR10+ hybrid playback stuttering on Sony Bravia / MediaTek TVs</string>
     <string name="hdr_formats">HDR formats</string>
     <string name="hdr10_override">HDR10</string>
     <string name="hdr10_plus_override">HDR10+</string>
