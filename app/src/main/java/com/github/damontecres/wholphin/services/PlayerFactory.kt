@@ -44,6 +44,7 @@ import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.github.damontecres.wholphin.util.dvmkv.CustomDvExtractorsFactory
+import com.github.damontecres.wholphin.util.dvmkv.withDvAssMkvSupport
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.factory.AssRenderersFactory
@@ -151,13 +152,19 @@ class PlayerFactory
                                 assHandler = AssHandler(renderType)
                                 val assSubtitleParserFactory = AssSubtitleParserFactory(assHandler)
                                 renderersFactory = AssRenderersFactory(assHandler, renderersFactory)
-                                DefaultMediaSourceFactory(
+                                    DefaultMediaSourceFactory(
                                     dataSourceFactory,
-                                    extractorsFactory
-                                        .withAssMkvSupport(
+                                    (if (useCustomDvMkvExtractor) {
+                                        extractorsFactory.withDvAssMkvSupport(
                                             assSubtitleParserFactory,
                                             assHandler,
-                                        ).forDolbyVision(),
+                                        )
+                                    } else {
+                                        extractorsFactory.withAssMkvSupport(
+                                            assSubtitleParserFactory,
+                                            assHandler,
+                                        )
+                                    }).forDolbyVision(),
                                 ).setSubtitleParserFactory(assSubtitleParserFactory)
                             } else {
                                 DefaultMediaSourceFactory(
