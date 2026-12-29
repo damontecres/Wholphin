@@ -10,6 +10,7 @@ import com.github.damontecres.wholphin.ui.AspectRatio
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.components.ViewOptionImageType
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
+import com.github.damontecres.wholphin.ui.main.settings.Options
 import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -175,8 +176,11 @@ sealed interface HomeRowConfig {
         val parentId: UUID,
         val recursive: Boolean = false,
         val sort: SortAndDirection? = null,
+        val filter: GetItemsFilter = GetItemsFilter(),
+        override val title: String? = null,
         override val viewOptions: HomeRowViewOptions = HomeRowViewOptions(),
-    ) : HomeRowConfig {
+    ) : HomeRowConfig,
+        HasHomeRowTitle {
         override fun updateViewOptions(viewOptions: HomeRowViewOptions): ByParent = this.copy(viewOptions = viewOptions)
     }
 
@@ -186,10 +190,11 @@ sealed interface HomeRowConfig {
     @Serializable
     @SerialName("GetItems")
     data class GetItems(
-        val name: String,
+        override val title: String,
         val filter: HomeGetItemsFilter,
         override val viewOptions: HomeRowViewOptions = HomeRowViewOptions(),
-    ) : HomeRowConfig {
+    ) : HomeRowConfig,
+        HasHomeRowTitle {
         override fun updateViewOptions(viewOptions: HomeRowViewOptions): GetItems = this.copy(viewOptions = viewOptions)
     }
 
@@ -205,11 +210,12 @@ sealed interface HomeRowConfig {
     @SerialName("CustomEndpoint")
     data class CustomEndpoint(
         val endpoint: String,
-        val title: String,
+        override val title: String,
         val headers: List<KeyValueEntry>? = null,
         val query: List<KeyValueEntry>? = null,
         override val viewOptions: HomeRowViewOptions = HomeRowViewOptions(),
-    ) : HomeRowConfig {
+    ) : HomeRowConfig,
+        HasHomeRowTitle {
         override fun updateViewOptions(viewOptions: HomeRowViewOptions): CustomEndpoint = this.copy(viewOptions = viewOptions)
     }
 }
@@ -259,6 +265,15 @@ data class HomeRowViewOptions(
     val episodeAspectRatio: AspectRatio = AspectRatio.TALL,
     val episodeImageType: ViewOptionImageType = ViewOptionImageType.PRIMARY,
 ) {
+    /**
+     * Returns a valid [HomeRowViewOptions] based on minimum and maximum values
+     */
+    fun ensureValid(): HomeRowViewOptions =
+        copy(
+            heightDp = heightDp.coerceIn(Options.ViewOptionsCardHeight.min.toInt(), Options.ViewOptionsCardHeight.max.toInt()),
+            spacing = spacing.coerceIn(Options.ViewOptionsSpacing.min.toInt(), Options.ViewOptionsSpacing.max.toInt()),
+        )
+
     companion object {
         val genreDefault =
             HomeRowViewOptions(
@@ -324,4 +339,11 @@ data class HomeGetItemsFilter(
             studioIds = studioIds,
             genreIds = genreIds,
         )
+}
+
+/**
+ * Marks that a [HomeRowConfig] has a specific title instead of a predefined one
+ */
+interface HasHomeRowTitle {
+    val title: String?
 }

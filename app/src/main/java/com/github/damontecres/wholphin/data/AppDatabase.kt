@@ -148,6 +148,12 @@ class Converters {
 
     @TypeConverter
     fun convertToLocalDateTime(dateTime: String): ZonedDateTime = ZonedDateTime.parse(dateTime, DateTimeFormatter.ISO_ZONED_DATE_TIME)
+
+    @TypeConverter
+    fun convertToString(enc: EncryptedString): String = enc.encrypted
+
+    @TypeConverter
+    fun convertToEncryptedString(enc: String): EncryptedString = EncryptedString.of(enc)
 }
 
 class ZonedDateTimeSerializer : KSerializer<ZonedDateTime> {

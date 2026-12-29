@@ -13,6 +13,7 @@ import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.DiscoverRating
 import com.github.damontecres.wholphin.data.model.RemoteTrailer
 import com.github.damontecres.wholphin.data.model.RequestStatus
+import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.data.model.SeerrPermission
 import com.github.damontecres.wholphin.data.model.Trailer
@@ -59,10 +60,11 @@ class DiscoverMovieViewModel
         private val navigationManager: NavigationManager,
         private val backdropService: BackdropService,
         val serverRepository: ServerRepository,
-        val seerrService: SeerrService,
-        private val seerrServerRepository: SeerrServerRepository,
+        override val seerrService: SeerrService,
+        override val seerrServerRepository: SeerrServerRepository,
         @Assisted val item: DiscoverItem,
-    ) : ViewModel() {
+    ) : ViewModel(),
+        DiscoverViewModel {
         @AssistedFactory
         interface Factory {
             fun create(item: DiscoverItem): DiscoverMovieViewModel
@@ -258,6 +260,19 @@ class DiscoverMovieViewModel
                         )
                     }
                 }
+            }
+        }
+
+        fun toggleBlocklist() {
+            viewModelScope.launchIO {
+                val availability =
+                    SeerrAvailability.from(
+                        state.value.movie.successValue
+                            ?.mediaInfo
+                            ?.status,
+                    ) ?: SeerrAvailability.UNKNOWN
+                toggleBlocklist(context, item.id, availability)
+                init()
             }
         }
     }

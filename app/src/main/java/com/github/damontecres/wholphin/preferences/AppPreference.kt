@@ -530,6 +530,16 @@ sealed interface AppPreference<Pref, T> {
                 summaryOff = R.string.disabled,
             )
 
+        val AvcLevelOverride =
+            AppClickablePreference<AppPreferences>(
+                title = R.string.avc_level,
+            )
+
+        val HevcLevelOverride =
+            AppClickablePreference<AppPreferences>(
+                title = R.string.hevc_level,
+            )
+
         val CinemaMode =
             AppSwitchPreference<AppPreferences>(
                 title = R.string.cinema_mode,
@@ -903,6 +913,12 @@ sealed interface AppPreference<Pref, T> {
                 destination = Destination.SubtitleSettings(false),
             )
 
+        val CardInterface =
+            AppDestinationPreference<AppPreferences>(
+                title = R.string.card_customization,
+                destination = Destination.CardSettings,
+            )
+
         val RefreshRateSwitching =
             AppSwitchPreference<AppPreferences>(
                 title = R.string.refresh_rate_switching,
@@ -954,6 +970,17 @@ sealed interface AppPreference<Pref, T> {
                 getter = { it.playbackPreferences.externalPlayer },
                 setter = { prefs, value ->
                     prefs.updatePlaybackPreferences { externalPlayer = value }
+                },
+                summary = null,
+            )
+
+        val TrailerApp =
+            AppStringPreference<AppPreferences>(
+                title = R.string.trailer_app,
+                defaultValue = "",
+                getter = { it.interfacePreferences.trailerApp },
+                setter = { prefs, value ->
+                    prefs.updateInterfacePreferences { trailerApp = value }
                 },
                 summary = null,
             )
@@ -1177,6 +1204,7 @@ val basicPreferences =
                     AppPreference.RememberSelectedTab,
                     AppPreference.PlayThemeMusic,
                     AppPreference.SubtitleStyle,
+                    AppPreference.CardInterface,
                     AppPreference.ThemeColors,
                     AppPreference.ScreensaverSettings,
                 ),
@@ -1242,6 +1270,8 @@ private val ExoPlayerSettings =
         AppPreference.DirectPlayPgs,
         AppPreference.DecodeAv1,
         AppPreference.HdrFormatSettings,
+        AppPreference.AvcLevelOverride,
+        AppPreference.HevcLevelOverride,
     )
 
 private val HdrFormatSettings =
@@ -1333,6 +1363,7 @@ val advancedPreferences =
                         AppPreference.MaxBitrate,
                         AppPreference.RefreshRateSwitching,
                         AppPreference.ResolutionSwitching,
+                        AppPreference.TrailerApp,
                         AppPreference.PlaybackDebugInfo,
                     ),
             ),

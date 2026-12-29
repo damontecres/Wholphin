@@ -18,11 +18,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.viewModelScope
-import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
@@ -36,9 +34,7 @@ import com.github.damontecres.wholphin.ui.components.ContextMenuDialog
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.MusicContextActions
-import com.github.damontecres.wholphin.ui.components.Optional
-import com.github.damontecres.wholphin.ui.data.AddPlaylistViewModel
-import com.github.damontecres.wholphin.ui.detail.PlaylistDialog
+import com.github.damontecres.wholphin.ui.data.rememberAddToPlaylistDialog
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.util.ExceptionHandler
@@ -148,11 +144,9 @@ fun SongDetailsPage(
         hiltViewModel<SongViewModel, SongViewModel.Factory>(
             creationCallback = { it.create(itemId) },
         ),
-    playlistViewModel: AddPlaylistViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
-    var showPlaylistDialog by remember { mutableStateOf<Optional<UUID>>(Optional.absent()) }
-    val playlistState by playlistViewModel.playlistState.collectAsState()
+    val showPlaylistDialog = rememberAddToPlaylistDialog()
     var showContextMenu by remember { mutableStateOf<ContextMenu?>(null) }
     val moreDialogActions =
         remember {
@@ -162,10 +156,7 @@ fun SongDetailsPage(
                 onClickPlayNext = { _, song -> viewModel.playNext(song) },
                 onClickAddToQueue = { item -> viewModel.addToQueue(item, -1) },
                 onClickFavorite = { id, favorite -> viewModel.setFavorite(id, favorite) },
-                onClickAddPlaylist = { id ->
-                    playlistViewModel.loadPlaylists()
-                    showPlaylistDialog.makePresent(id)
-                },
+                onClickAddPlaylist = showPlaylistDialog::showFor,
                 onClickRemoveFromQueue = { _, _ -> },
                 onDeleteItem = viewModel::deleteItem,
             )
@@ -249,22 +240,5 @@ fun SongDetailsPage(
             preferredSubtitleLanguage = null,
         )
     }
-    showPlaylistDialog.compose { songId ->
-        PlaylistDialog(
-            title = stringResource(R.string.add_to_playlist),
-            state = playlistState,
-            onDismissRequest = { showPlaylistDialog.makeAbsent() },
-            onClick = {
-                playlistViewModel.addToPlaylist(it.id, songId)
-                showPlaylistDialog.makeAbsent()
-            },
-            createEnabled = true,
-            onCreatePlaylist = {
-                playlistViewModel.createPlaylistAndAddItem(it, songId)
-                showPlaylistDialog.makeAbsent()
-            },
-            onSearch = playlistViewModel::loadPlaylists,
-            elevation = 3.dp,
-        )
-    }
+    showPlaylistDialog.Compose()
 }

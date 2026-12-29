@@ -63,6 +63,7 @@ import com.github.damontecres.wholphin.preferences.basicPreferences
 import com.github.damontecres.wholphin.preferences.experimentalPreferences
 import com.github.damontecres.wholphin.preferences.lazyListWrapScrolling
 import com.github.damontecres.wholphin.preferences.screensaverPreferences
+import com.github.damontecres.wholphin.preferences.updatePlaybackOverrides
 import com.github.damontecres.wholphin.preferences.updatePlaybackPreferences
 import com.github.damontecres.wholphin.services.Release
 import com.github.damontecres.wholphin.services.SeerrConnectionStatus
@@ -88,6 +89,8 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.profile.AvcLevel
+import com.github.damontecres.wholphin.util.profile.HevcLevel
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.util.Locale
@@ -116,6 +119,7 @@ fun PreferencesContent(
     var showPinFlow by remember { mutableStateOf(false) }
     var showVersionDialog by remember { mutableStateOf(false) }
     val players by viewModel.externalPlayers.collectAsState()
+    val trailerApps by viewModel.trailerApps.collectAsState()
     val serverSupported by viewModel.serverSupported.collectAsState()
     val serverVersionMessage =
         remember(resources, serverSupported) {
@@ -568,22 +572,24 @@ fun PreferencesContent(
                                     )
                                 }
 
-                                AppPreference.ExternalPlayerApp -> {
+                                AppPreference.ExternalPlayerApp, AppPreference.TrailerApp -> {
+                                    val apps =
+                                        if (pref == AppPreference.TrailerApp) trailerApps else players
                                     val value = pref.getter.invoke(preferences).toString()
                                     val selectedIndex =
-                                        remember(value, players) {
-                                            players.indexOfFirstOrNull { it.identifier == value }
+                                        remember(value, apps) {
+                                            apps.indexOfFirstOrNull { it.identifier == value }
                                         } ?: 0
                                     ChoicePreference(
                                         title = stringResource(pref.title),
-                                        summary = players[selectedIndex].name,
+                                        summary = apps.getOrNull(selectedIndex)?.name,
                                         interactionSource = interactionSource,
-                                        possibleValues = players,
+                                        possibleValues = apps,
                                         selectedIndex = selectedIndex,
                                         onValueChange = { index ->
                                             scope.launch(ExceptionHandler()) {
                                                 val newValue =
-                                                    players.getOrNull(index)?.identifier ?: ""
+                                                    apps.getOrNull(index)?.identifier ?: ""
                                                 preferences =
                                                     viewModel.preferenceDataStore.updateData { prefs ->
                                                         pref.setter.invoke(prefs, newValue)
@@ -665,6 +671,46 @@ fun PreferencesContent(
                                             },
                                         )
                                     }
+                                }
+
+                                AppPreference.AvcLevelOverride -> {
+                                    ChooseLevelPreference(
+                                        title = stringResource(pref.title),
+                                        preferences = preferences,
+                                        possibleValues = R.array.avc_levels,
+                                        entries = AvcLevel.entries,
+                                        detected = viewModel.detectedAvcLevel,
+                                        getter = { it.avcLevel },
+                                        onValueChange = { newValue ->
+                                            viewModel.preferenceDataStore.updateData { prefs ->
+                                                prefs.updatePlaybackOverrides {
+                                                    avcLevel = newValue.level
+                                                }
+                                            }
+                                        },
+                                        interactionSource = interactionSource,
+                                        modifier = focusModifier,
+                                    )
+                                }
+
+                                AppPreference.HevcLevelOverride -> {
+                                    ChooseLevelPreference(
+                                        title = stringResource(pref.title),
+                                        preferences = preferences,
+                                        possibleValues = R.array.hevc_levels,
+                                        entries = HevcLevel.entries,
+                                        detected = viewModel.detectedHevcLevel,
+                                        getter = { it.hevcLevel },
+                                        onValueChange = { newValue ->
+                                            viewModel.preferenceDataStore.updateData { prefs ->
+                                                prefs.updatePlaybackOverrides {
+                                                    hevcLevel = newValue.level
+                                                }
+                                            }
+                                        },
+                                        interactionSource = interactionSource,
+                                        modifier = focusModifier,
+                                    )
                                 }
 
                                 else -> {

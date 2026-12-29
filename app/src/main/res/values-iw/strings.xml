@@ -756,4 +756,31 @@
         <item quantity="two">%1$d פרקים</item>
         <item quantity="other">%1$d פרקים</item>
     </plurals>
+    <string name="top_rated">מובילים בדירוג</string>
+    <string name="hdr_formats">פורמטי־HDR</string>
+    <string name="hdr10_override">HDR10</string>
+    <string name="hdr10_plus_override">HDR10+</string>
+    <string name="dovi_profile_5">Dolby Vision פרופיל 5</string>
+    <string name="dovi_profile_7">Dolby Vision פרופיל 7</string>
+    <string name="dovi_profile_8">Dolby Vision פרופיל 8</string>
+    <string name="force_enable">הפעלה בכפייה</string>
+    <string name="force_disable">השבתה בכפייה</string>
+    <string name="convert_dovi_profile_7">המר Dolby Vision פרופיל 7 ל־8.1</string>
+    <string name="convert_dovi_profile_7_summary">כותב מחדש פרופיל 7 דו־שכבתי לפרופיל 8.1 חד־שכבתי לפני המפענח ומנגן אותו ישירות, עבור מכשירים שיש להם תמיכת פענוח של פרופיל 8 אך לא של פרופיל 7</string>
+    <string name="server_version_not_supported_future">גרסת השרת לא תיתמך בקרוב</string>
+    <string name="server_version_required">גרסת שרת נדרשת: %1$s</string>
+    <string name="chosen_by">נבחר ע\"י %1$s</string>
+    <string name="user">משתמש</string>
+    <string name="series">סדרה</string>
+    <string name="load_from_server_plugin">טעינת ברירת־המחדל מהשרת</string>
+    <string name="save_to_local">שמירה רק למכשיר זה</string>
+    <string name="home_settings_source_unset">ברירת־מחדל</string>
+    <string name="home_settings_source_local">ספציפי למכשיר</string>
+    <string name="home_settings_source_plugin">ברירת־מחדל של השרת</string>
+    <string name="home_settings_source_server_profile">פרופיל משתמש של השרת</string>
+    <string name="managed_by_server">מנוהל ע\"י השרת</string>
+    <string name="error">שגיאה</string>
+    <string name="dolby_vision_invalid">Dolby Vision לא תקין</string>
+    <string name="home_settings_source_web">לקוח־הדפדפן של המשתמש</string>
+    <string name="artist_source">מקור האמנים</string>
 </resources>

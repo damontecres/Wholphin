@@ -756,4 +756,31 @@
         <item quantity="many">%1$d Episodios</item>
         <item quantity="other">%1$d Episodios</item>
     </plurals>
+    <string name="top_rated">Mejor valorado</string>
+    <string name="hdr_formats">Formatos HDR</string>
+    <string name="hdr10_override">HDR10</string>
+    <string name="hdr10_plus_override">HDR10+</string>
+    <string name="dovi_profile_5">Dolby Vision Perfil 5</string>
+    <string name="dovi_profile_7">Dolby Vision Perfil 7</string>
+    <string name="dovi_profile_8">Dolby Vision Perfil 8</string>
+    <string name="force_enable">Forzar activación</string>
+    <string name="force_disable">Forzar desactivación</string>
+    <string name="convert_dovi_profile_7">Convertir Dolby Vision Perfil 7 a 8.1</string>
+    <string name="convert_dovi_profile_7_summary">Reescribe el Perfil 7 de doble capa a Perfil 8.1 de capa única antes del decodificador y lo reproduce directamente, para dispositivos cuyo decodificador admite el Perfil 8 pero no el Perfil 7</string>
+    <string name="artist_source">Fuente de datos del artista</string>
+    <string name="server_version_not_supported_future">La versión del servidor dejará de ser compatible pronto</string>
+    <string name="server_version_required">Versión de servidor requerida: %1$s</string>
+    <string name="chosen_by">Seleccionado por %1$s</string>
+    <string name="user">Usuario</string>
+    <string name="series">Series</string>
+    <string name="load_from_server_plugin">Cargar valores predeterminados del servidor</string>
+    <string name="save_to_local">Guardar solo en este dispositivo</string>
+    <string name="home_settings_source_unset">Predeterminado</string>
+    <string name="home_settings_source_local">Específico del dispositivo</string>
+    <string name="home_settings_source_server_profile">Perfil de usuario del servidor</string>
+    <string name="home_settings_source_plugin">Predeterminado del servidor</string>
+    <string name="home_settings_source_web">Cliente web del usuario</string>
+    <string name="managed_by_server">Gestionado por el servidor</string>
+    <string name="error">Error</string>
+    <string name="dolby_vision_invalid">Dolby Vision no válido</string>
 </resources>
