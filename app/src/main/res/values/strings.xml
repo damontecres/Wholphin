@@ -889,6 +889,8 @@
     <string name="video_tunneling">Video tunneling</string>
 
     <string name="d_pad_seek_mode_title">D-Pad seek bar mode</string>
+    <string name="trickplay_preview_size_title">Trickplay preview size</string>
+    <string name="trickplay_preview_size_summary">Scale the size of trickplay preview thumbnails when seeking</string>
     <string name="dpad_seek_mode_minimal">Minimal</string>
     <string name="dpad_seek_mode_trickplay">Trickplay</string>
     <string-array name="dpad_seek_mode_options">

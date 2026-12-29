@@ -750,6 +750,27 @@ sealed interface AppPreference<Pref, T> {
                 subtitles = R.array.dpad_seek_mode_summaries,
             )
 
+        val TrickplayPreviewSize =
+            AppSliderPreference<AppPreferences>(
+                title = R.string.trickplay_preview_size_title,
+                defaultValue = 100,
+                min = 50,
+                max = 150,
+                interval = 5,
+                getter = {
+                    it.playbackPreferences.trickplayPreviewSize
+                        .takeIf { size -> size > 0 }
+                        ?.toLong()
+                        ?: 100L
+                },
+                setter = { prefs, value ->
+                    prefs.updatePlaybackPreferences {
+                        trickplayPreviewSize = value.toInt()
+                    }
+                },
+                summarizer = { value -> "${value ?: 100}%" },
+            )
+
         val GlobalContentScale =
             AppChoicePreference<AppPreferences, PrefContentScale>(
                 title = R.string.global_content_scale,
@@ -1359,6 +1380,7 @@ val advancedPreferences =
                         AppPreference.GlobalContentScale,
                         AppPreference.SkipSegments,
                         AppPreference.DpadSeekModePref,
+                        AppPreference.TrickplayPreviewSize,
                         AppPreference.MaxResolutionPref,
                         AppPreference.MaxBitrate,
                         AppPreference.RefreshRateSwitching,

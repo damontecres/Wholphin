@@ -91,6 +91,7 @@ fun PlaybackOverlay(
     queue: List<PlaylistItem>,
     modifier: Modifier = Modifier,
     trickplayInfo: TrickplayInfoDto? = null,
+    trickplayPreviewScale: Float = 1f,
     trickplayUrlFor: (Int) -> String? = { null },
     onClickPlaylist: (BaseItem) -> Unit = {},
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
@@ -289,6 +290,7 @@ fun PlaybackOverlay(
                     ) {
                         TrickplayPreview(
                             seekProgressMs = seekProgressMs,
+                            previewScale = trickplayPreviewScale,
                             trickplayInfo = trickplayInfo,
                             trickplayUrlFor = trickplayUrlFor,
                         )
