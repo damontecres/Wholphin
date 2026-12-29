@@ -111,7 +111,7 @@ object AppModule {
         .addInterceptor {
             val request = it.request()
             val newRequest =
-                serverRepository.current.value?.user?.accessToken?.let { token ->
+                serverRepository.current.value?.user?.accessToken?.decrypted?.let { token ->
                     request
                         .newBuilder()
                         .addHeader(

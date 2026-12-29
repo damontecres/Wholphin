@@ -75,7 +75,6 @@ import com.github.damontecres.wholphin.util.ApiRequestPager
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.DiscoverRequestType
 import com.github.damontecres.wholphin.util.GetItemsRequestHandler
-import com.github.damontecres.wholphin.util.RowLoadingState
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -136,21 +135,21 @@ class PersonViewModel
                             state.copy(movies = row)
                         }
                     } else {
-                        _state.update { it.copy(movies = RowLoadingState.Success(emptyList())) }
+                        _state.update { it.copy(movies = DataLoadingState.Success(emptyList())) }
                     }
                     if ((dto.seriesCount ?: 0) > 0) {
                         fetchRow(person.id, BaseItemKind.SERIES) { state, row ->
                             state.copy(series = row)
                         }
                     } else {
-                        _state.update { it.copy(series = RowLoadingState.Success(emptyList())) }
+                        _state.update { it.copy(series = DataLoadingState.Success(emptyList())) }
                     }
                     if ((dto.episodeCount ?: 0) > 0) {
                         fetchRow(person.id, BaseItemKind.EPISODE) { state, row ->
                             state.copy(episodes = row)
                         }
                     } else {
-                        _state.update { it.copy(episodes = RowLoadingState.Success(emptyList())) }
+                        _state.update { it.copy(episodes = DataLoadingState.Success(emptyList())) }
                     }
                     viewModelScope.launchIO {
                         val results = seerrService.similar(person).orEmpty()
@@ -171,11 +170,11 @@ class PersonViewModel
         private fun fetchRow(
             itemId: UUID,
             type: BaseItemKind,
-            update: (PersonState, RowLoadingState) -> PersonState,
+            update: (PersonState, DataLoadingState<List<BaseItem?>>) -> PersonState,
         ) {
             viewModelScope.launchIO {
                 _state.update {
-                    update.invoke(it, RowLoadingState.Loading)
+                    update.invoke(it, DataLoadingState.Loading)
                 }
                 try {
                     val request =
@@ -197,12 +196,12 @@ class PersonViewModel
                             useSeriesForPrimary = false,
                         ).init()
                     _state.update {
-                        update.invoke(it, RowLoadingState.Success(pager))
+                        update.invoke(it, DataLoadingState.Success(pager))
                     }
                 } catch (ex: Exception) {
                     Timber.e(ex, "Error fetching $type for $itemId")
                     _state.update {
-                        update.invoke(it, RowLoadingState.Error(ex))
+                        update.invoke(it, DataLoadingState.Error(ex))
                     }
                 }
             }
@@ -218,9 +217,9 @@ class PersonViewModel
 
 data class PersonState(
     val person: DataLoadingState<BaseItem> = DataLoadingState.Pending,
-    val movies: RowLoadingState = RowLoadingState.Pending,
-    val series: RowLoadingState = RowLoadingState.Pending,
-    val episodes: RowLoadingState = RowLoadingState.Pending,
+    val movies: DataLoadingState<List<BaseItem?>> = DataLoadingState.Pending,
+    val series: DataLoadingState<List<BaseItem?>> = DataLoadingState.Pending,
+    val episodes: DataLoadingState<List<BaseItem?>> = DataLoadingState.Pending,
     val discovered: List<DiscoverItem> = emptyList(),
     val discoverPerson: DiscoverItem? = null,
 )
@@ -332,9 +331,9 @@ fun PersonPageContent(
     deathdate: LocalDate?,
     birthPlace: String?,
     favorite: Boolean,
-    movies: RowLoadingState,
-    series: RowLoadingState,
-    episodes: RowLoadingState,
+    movies: DataLoadingState<List<BaseItem?>>,
+    series: DataLoadingState<List<BaseItem?>>,
+    episodes: DataLoadingState<List<BaseItem?>>,
     discovered: List<DiscoverItem>,
     onClickItem: (Int, BaseItem) -> Unit,
     overviewOnClick: () -> Unit,
@@ -469,10 +468,10 @@ fun PersonPageContent(
 
 fun rowTitle(
     prefix: String,
-    state: RowLoadingState,
+    state: DataLoadingState<List<BaseItem?>>,
 ): String =
-    if (state is RowLoadingState.Success) {
-        "$prefix (${state.items.size})"
+    if (state is DataLoadingState.Success) {
+        "$prefix (${state.data.size})"
     } else {
         prefix
     }

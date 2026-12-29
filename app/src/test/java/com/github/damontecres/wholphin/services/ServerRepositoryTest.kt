@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import com.github.damontecres.wholphin.data.CurrentUser
+import com.github.damontecres.wholphin.data.EncryptedString
 import com.github.damontecres.wholphin.data.JellyfinServerDao
 import com.github.damontecres.wholphin.data.MostRecentServer
 import com.github.damontecres.wholphin.data.MostRecentServerProvider
@@ -15,8 +16,8 @@ import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.AppPreferencesSerializer
+import com.github.damontecres.wholphin.test.mockAccessToken
 import com.github.damontecres.wholphin.test.nonBlankString
-import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.successResponse
 import com.github.damontecres.wholphin.ui.toServerString
 import com.github.damontecres.wholphin.util.WholphinDispatchers
@@ -28,7 +29,11 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.slot
+import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -115,12 +120,18 @@ class ServerRepositoryTest {
         coEvery { mockMostRecentServerProvider.save(any()) } just Runs
         coEvery { mockMostRecentServerProvider.clear() } just Runs
         coEvery { mockMostRecentServerProvider.clearUser() } just Runs
+
+        mockkStatic(EncryptedString::class)
+        mockkObject(EncryptedString)
+        every { EncryptedString.of(any()) } answers { mockAccessToken(firstArg()) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @After
     fun tearDown() {
         WholphinDispatchers.reset()
+        unmockkStatic(EncryptedString::class)
+        unmockkObject(EncryptedString)
     }
 
     private fun create() =
@@ -136,13 +147,14 @@ class ServerRepositoryTest {
     private val serverId = UUID.randomUUID()
     private val userId = UUID.randomUUID()
     private val server = JellyfinServer(serverId, "test server", "http://localhost:8096", "10.11.11")
+    private val accessToken = "token"
     private val user =
         JellyfinUser(
             rowId = 1,
             id = userId,
             serverId = serverId,
             name = "test-user",
-            accessToken = "token",
+            accessToken = mockAccessToken(),
             pin = "1234",
         )
     private val userDto =
@@ -161,7 +173,7 @@ class ServerRepositoryTest {
         currentUser: JellyfinUser = user,
     ) {
         every { mockApiClient.baseUrl } returns server.url
-        every { mockApiClient.accessToken } returns user.accessToken
+        every { mockApiClient.accessToken } returns accessToken
         Assert.assertNull(serverRepository.currentUser)
         (serverRepository.current as MutableStateFlow).update {
             CurrentUser(server, currentUser)
@@ -192,7 +204,7 @@ class ServerRepositoryTest {
             verify(exactly = 1) {
                 mockApiClient.update(
                     baseUrl = server.url,
-                    accessToken = user.accessToken,
+                    accessToken = accessToken,
                     clientInfo = any(),
                     deviceInfo = any(),
                 )
@@ -226,7 +238,7 @@ class ServerRepositoryTest {
             verify(exactly = 1) {
                 mockApiClient.update(
                     baseUrl = server.url,
-                    accessToken = user.accessToken,
+                    accessToken = accessToken,
                     clientInfo = any(),
                     deviceInfo = any(),
                 )
@@ -259,7 +271,7 @@ class ServerRepositoryTest {
                     id = UUID.randomUUID(),
                     name = "other",
                     serverId = serverId,
-                    accessToken = "other token",
+                    accessToken = mockAccessToken("other token"),
                 )
             val serverRepository = create()
             setUpCurrentUser(serverRepository, currentUser = otherUser)
@@ -347,7 +359,7 @@ class ServerRepositoryTest {
                 AuthenticationResult(
                     user = userDto,
                     serverId = serverId.toServerString(),
-                    accessToken = user.accessToken,
+                    accessToken = accessToken,
                 )
             val serverRepository = create()
             serverRepository.changeUser(server.url, authResult, null)
@@ -355,7 +367,7 @@ class ServerRepositoryTest {
             verify(exactly = 1) {
                 mockApiClient.update(
                     baseUrl = server.url,
-                    accessToken = user.accessToken,
+                    accessToken = accessToken,
                     clientInfo = any(),
                     deviceInfo = any(),
                 )
@@ -384,7 +396,7 @@ class ServerRepositoryTest {
                 AuthenticationResult(
                     user = userDto,
                     serverId = serverId.toServerString(),
-                    accessToken = user.accessToken,
+                    accessToken = accessToken,
                 )
             val serverRepository = create()
             serverRepository.changeUser(server.url, authResult, user)
@@ -392,7 +404,7 @@ class ServerRepositoryTest {
             verify(exactly = 1) {
                 mockApiClient.update(
                     baseUrl = server.url,
-                    accessToken = user.accessToken,
+                    accessToken = accessToken,
                     clientInfo = any(),
                     deviceInfo = any(),
                 )
@@ -432,7 +444,7 @@ class ServerRepositoryTest {
                     AuthenticationResult(
                         user = userDto,
                         serverId = null,
-                        accessToken = user.accessToken,
+                        accessToken = accessToken,
                     )
                 create().changeUser(server.url, authResult, user)
             }
@@ -443,7 +455,7 @@ class ServerRepositoryTest {
                     AuthenticationResult(
                         user = userDto,
                         serverId = "invalid-uuid",
-                        accessToken = user.accessToken,
+                        accessToken = accessToken,
                     )
                 create().changeUser(server.url, authResult, user)
             }
@@ -454,7 +466,7 @@ class ServerRepositoryTest {
                     AuthenticationResult(
                         user = null,
                         serverId = "invalid-uuid",
-                        accessToken = user.accessToken,
+                        accessToken = accessToken,
                     )
                 create().changeUser(server.url, authResult, user)
             }
@@ -480,7 +492,7 @@ class ServerRepositoryTest {
             verify(exactly = 1) {
                 mockApiClient.update(
                     baseUrl = server.url,
-                    accessToken = user.accessToken,
+                    accessToken = accessToken,
                     clientInfo = any(),
                     deviceInfo = any(),
                 )
@@ -492,7 +504,7 @@ class ServerRepositoryTest {
     fun `Test restoreLastSession, user protected`() =
         runTest {
             every { mockMostRecentServerProvider.get() } returns
-                MostRecentServer.ServerAndUser(serverId, server.url, userId, "token")
+                MostRecentServer.ServerAndUser(serverId, server.url, userId, mockAccessToken(accessToken))
 
             val result = create().restoreLastSession()
             assertTrue(result is RestoredSession.ServerOnly)
@@ -529,7 +541,7 @@ class TestMostRecentServerProvider : MostRecentServerProvider {
 
     override suspend fun save(current: CurrentUser) {
         mostRecentServer =
-            if (current.user.accessToken.isNotNullOrBlank()) {
+            if (current.user.accessToken != null) {
                 MostRecentServer.ServerAndUser(
                     current.server.id,
                     current.server.url,

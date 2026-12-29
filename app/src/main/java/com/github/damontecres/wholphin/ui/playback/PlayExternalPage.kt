@@ -199,12 +199,17 @@ class PlayExternalViewModel
                         }
 
                     val uri =
-                        api.videoApi
-                            .getVideoStreamUrl(
-                                itemId = item.id,
-                                mediaSourceId = mediaSource.id,
-                                static = true,
-                            ).toUri()
+                        if (mediaSource.isRemote && mediaSource.path.isNotNullOrBlank()) {
+                            Timber.i("Playback is remote for source: %s", mediaSource.id)
+                            mediaSource.path!!
+                        } else {
+                            api.videoApi
+                                .getVideoStreamUrl(
+                                    itemId = item.id,
+                                    mediaSourceId = mediaSource.id,
+                                    static = true,
+                                )
+                        }.toUri()
                     val playerId = prefs.appPreferences.playbackPreferences.externalPlayer
                     // Make sure player is available, user could have uninstalled it
                     val foundPlayer =

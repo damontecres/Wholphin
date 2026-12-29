@@ -88,6 +88,8 @@ class TestHomeRowJobs {
                 userPreferencesService = preferences,
                 mediaManagementService = mockk(),
                 latestNextUpService = mockk(),
+                api = mockk(),
+                musicService = mockk(),
             )
     }
 

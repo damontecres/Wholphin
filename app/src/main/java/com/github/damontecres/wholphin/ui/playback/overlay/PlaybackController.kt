@@ -1,5 +1,7 @@
 package com.github.damontecres.wholphin.ui.playback.overlay
 
+import android.os.Looper
+import androidx.annotation.OptIn
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,25 +26,38 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.formatTime
 import com.github.damontecres.wholphin.ui.playback.ControllerViewState
 import com.github.damontecres.wholphin.ui.playback.PlaybackDialogType
+import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.jellyfin.sdk.model.api.MediaSegmentDto
+import org.jellyfin.sdk.model.api.PlayMethod
 import java.time.LocalTime
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 @Composable
@@ -64,6 +80,7 @@ fun PlaybackController(
     onChangeState: (OverlayViewState) -> Unit,
     modifier: Modifier = Modifier,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    playMethod: PlayMethod? = null,
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -87,6 +104,7 @@ fun PlaybackController(
             seekBarInteractionSource = seekBarInteractionSource,
             currentSegment = currentSegment,
             modifier = Modifier,
+            playMethod = playMethod,
         )
         when (nextState) {
             OverlayViewState.CHAPTERS -> {
@@ -95,7 +113,6 @@ fun PlaybackController(
                     style = MaterialTheme.typography.titleLarge,
                     modifier =
                         Modifier
-                            .padding(start = 16.dp, top = 0.dp)
                             .onFocusChanged {
                                 if (it.isFocused) onChangeState.invoke(nextState)
                             }.focusable(),
@@ -108,7 +125,6 @@ fun PlaybackController(
                     style = MaterialTheme.typography.titleLarge,
                     modifier =
                         Modifier
-                            .padding(start = 16.dp, top = 0.dp)
                             .onFocusChanged {
                                 if (it.isFocused) onChangeState.invoke(nextState)
                             }.focusable(),
@@ -149,6 +165,7 @@ fun Controller(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    playMethod: PlayMethod? = null,
 ) {
     val seekBarFocused by seekBarInteractionSource.collectIsFocusedAsState()
     val verticalOffset by animateDpAsState(
@@ -168,14 +185,15 @@ fun Controller(
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier =
-                Modifier
-                    .padding(start = 16.dp)
-                    .offset(y = verticalOffset),
+                Modifier.offset {
+                    IntOffset(0, verticalOffset.roundToPx())
+                },
         ) {
             title?.let {
                 Text(
                     text = it,
                     style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = titleTextSize,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
@@ -193,6 +211,7 @@ fun Controller(
                     Text(
                         text = it,
                         style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = subtitleTextSize,
                         maxLines = 1,
                         overflow = TextOverflow.MiddleEllipsis,
@@ -225,9 +244,7 @@ fun Controller(
                     text = stringResource(R.string.ends_at, endTimeStr),
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.labelLarge,
-                    modifier =
-                        Modifier
-                            .padding(end = 32.dp),
+                    modifier = Modifier,
                 )
             }
         }
@@ -250,6 +267,84 @@ fun Controller(
             skipBackOnResume = skipBackOnResume,
             currentSegment = currentSegment,
             onClickPlaybackDialogType = onClickPlaybackDialogType,
+            playMethod = playMethod,
         )
     }
+}
+
+@PreviewTvSpec
+@Composable
+fun ControllerPreview() {
+    WholphinTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Controller(
+                title = "Movie title",
+                player = PreviewPlayer(),
+                controllerViewState = ControllerViewState(0, true),
+                showPlay = true,
+                previousEnabled = true,
+                nextEnabled = true,
+                seekEnabled = true,
+                seekBack = Duration.ZERO,
+                skipBackOnResume = null,
+                seekForward = Duration.ZERO,
+                onPlaybackActionClick = {},
+                onClickPlaybackDialogType = {},
+                onSeekProgress = {},
+                currentSegment = null,
+                modifier = Modifier.padding(16.dp).fillMaxWidth(),
+                subtitle = "Movie subtitle",
+                seekBarInteractionSource = remember { MutableInteractionSource() },
+                playMethod = PlayMethod.DIRECT_PLAY,
+            )
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+class PreviewPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
+    override fun getState(): State =
+        State
+            .Builder()
+            .setPlaylist(
+                object : Timeline() {
+                    override fun getWindowCount(): Int = 1
+
+                    override fun getWindow(
+                        windowIndex: Int,
+                        window: Window,
+                        defaultPositionProjectionUs: Long,
+                    ): Window =
+                        window.set(
+                            0,
+                            null,
+                            null,
+                            C.TIME_UNSET,
+                            C.TIME_UNSET,
+                            C.TIME_UNSET,
+                            true,
+                            false,
+                            null,
+                            22.minutes.inWholeMicroseconds, // position
+                            (1.hours + 22.minutes).inWholeMicroseconds, // duration
+                            0,
+                            0,
+                            0,
+                        )
+
+                    override fun getPeriodCount(): Int = 1
+
+                    override fun getPeriod(
+                        periodIndex: Int,
+                        period: Period,
+                        setIds: Boolean,
+                    ): Period = period
+
+                    override fun getIndexOfPeriod(uid: Any): Int = 0
+
+                    override fun getUidOfPeriod(periodIndex: Int): Any = 0
+                },
+                Tracks.EMPTY,
+                null,
+            ).build()
 }

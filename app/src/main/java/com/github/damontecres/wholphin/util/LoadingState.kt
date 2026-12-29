@@ -28,26 +28,6 @@ sealed interface LoadingState {
     }
 }
 
-sealed interface RowLoadingState {
-    data object Pending : RowLoadingState
-
-    data object Loading : RowLoadingState
-
-    data class Success(
-        val items: List<BaseItem?>,
-    ) : RowLoadingState
-
-    data class Error(
-        val message: String? = null,
-        val exception: Throwable? = null,
-    ) : RowLoadingState {
-        constructor(exception: Throwable) : this(null, exception)
-
-        val localizedMessage: String =
-            listOfNotNull(message, exception?.localizedMessage).joinToString(" - ")
-    }
-}
-
 sealed interface HomeRowLoadingState {
     val title: StringProvider
 

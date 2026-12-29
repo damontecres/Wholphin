@@ -111,7 +111,7 @@ object TestModule {
         .addInterceptor {
             val request = it.request()
             val newRequest =
-                serverRepository.currentUser?.accessToken?.let { token ->
+                serverRepository.currentUser?.accessToken?.decrypted?.let { token ->
                     request
                         .newBuilder()
                         .addHeader(

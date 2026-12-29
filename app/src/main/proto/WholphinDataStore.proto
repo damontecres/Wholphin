@@ -215,6 +215,7 @@ message InterfacePreferences {
   repeated DisplayToggle display_toggles = 15;
 
   CardInterfacePreferences card_interface_preferences = 16;
+  string trailer_app = 17;
 }
 
 message CardInterfacePreferences {

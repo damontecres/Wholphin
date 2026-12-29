@@ -7,6 +7,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinUser
+import com.github.damontecres.wholphin.test.user
 import com.github.damontecres.wholphin.util.GetItemsRequestHandler
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
@@ -75,13 +76,7 @@ class SuggestionServiceTest {
         }
     }
 
-    private fun mockUser(id: UUID = UUID.randomUUID()): JellyfinUser =
-        JellyfinUser(
-            id = id,
-            name = "TestUser",
-            serverId = UUID.randomUUID(),
-            accessToken = "token",
-        )
+    private fun mockUser(id: UUID = UUID.randomUUID()): JellyfinUser = user(serverId = UUID.randomUUID(), id)
 
     private fun mockWorkInfo(state: WorkInfo.State): WorkInfo = mockk<WorkInfo> { every { this@mockk.state } returns state }
 

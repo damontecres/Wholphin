@@ -516,7 +516,7 @@
     <string name="play_videos_during_slideshow">Odtwarzaj filmy podczas pokazu slajdów</string>
     <string name="instant_mix">Mieszanka</string>
     <string name="genres_in">Gatunki w %1$s</string>
-    <string name="recently_released_in">Ostatnio wydane w %1$s</string>
+    <string name="recently_released_in">Ostatnio wydane %1$s</string>
     <string name="home_rows">Rzędy na stronie głównej</string>
     <string name="use_series">Użyj obrazu serialu</string>
     <string name="add_row_for">Dodaj wiersz do: %1$s</string>
@@ -805,4 +805,34 @@
     <string name="artist_source">Źródło artysty</string>
     <string name="managed_by_server">Zarządzane przez serwer</string>
     <string name="error">Błąd</string>
+    <string name="dolby_vision_invalid">Niepoprawne Dolby Vision</string>
+    <string name="direct_play_invalid_dovi">Odtwarzanie bezpośrednie poza Dolby Vision</string>
+    <string name="season_number_short">S%1$d</string>
+    <string name="direct_play_invalid_dovi_summary">Bezpośrednie odtwarzanie plików Dolby Vision oznaczonych przez serwer jako „DOVIInvalid” (np. profil 8.6)</string>
+    <string name="watch_indicator">Znacznik obejrzenia</string>
+    <string name="watch_progress">Znacznik postępu</string>
+    <string name="unwatched_count">Liczba nieobejrzanych</string>
+    <string name="card_customization">Personalizacja karty</string>
+    <string name="episode_number_text">Numer odcinka</string>
+    <string name="season_number_text">Numer sezonu</string>
+    <string name="versions_title">Wersje</string>
+    <string name="unwatched">Nieobejrzane</string>
+    <string name="level_4_0">4.0</string>
+    <string name="level_4_1">4.1</string>
+    <string name="level_4_2">4.2</string>
+    <string name="level_5_0">5.0</string>
+    <string name="level_5_1">5.1</string>
+    <string name="level_5_2">5.2</string>
+    <string name="level_6_0">6.0</string>
+    <string name="level_6_1">6.1</string>
+    <string name="level_6_2">6.2</string>
+    <string name="avc_level">Poziom AVC / H.264</string>
+    <string name="hevc_level">Poziom HEVC / H.265</string>
+    <plurals name="filters">
+        <item quantity="one">%1$d filtr</item>
+        <item quantity="few">%1$d filtry</item>
+        <item quantity="many">%1$d filtrów</item>
+        <item quantity="other">%1$d filtrów</item>
+    </plurals>
+    <string name="blocklist_verb">Czarna lista</string>
 </resources>

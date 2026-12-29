@@ -152,7 +152,8 @@ class HomeSettingsService
                 rowsElement
                     ?.mapNotNull { row ->
                         try {
-                            jsonParser.decodeFromJsonElement<HomeRowConfig>(row)
+                            val decodedRow = jsonParser.decodeFromJsonElement<HomeRowConfig>(row)
+                            decodedRow.updateViewOptions(decodedRow.viewOptions.ensureValid())
                         } catch (ex: Exception) {
                             Timber.w(ex, "Unknown row %s", row)
                             // TODO maybe use placeholder instead of null?
