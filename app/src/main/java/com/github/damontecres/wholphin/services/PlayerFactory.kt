@@ -38,6 +38,7 @@ import com.github.damontecres.wholphin.util.BitstreamFilteringCodecAdapterFactor
 import com.github.damontecres.wholphin.util.DolbyVisionProfile7Conversion
 import com.github.damontecres.wholphin.util.DolbyVisionProfile7ExtractorsFactory
 import com.github.damontecres.wholphin.util.DolbyVisionProfile7Filter
+import com.github.damontecres.wholphin.util.FrameRateNormalizingExtractorsFactory
 import com.github.damontecres.wholphin.util.Hdr10PlusMaskingFilter
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.google.common.util.concurrent.Futures
@@ -153,12 +154,12 @@ class PlayerFactory
                                         .withAssMkvSupport(
                                             assSubtitleParserFactory,
                                             assHandler,
-                                        ).forDolbyVision(),
+                                        ).forDolbyVision().let(::FrameRateNormalizingExtractorsFactory),
                                 ).setSubtitleParserFactory(assSubtitleParserFactory)
                             } else {
                                 DefaultMediaSourceFactory(
                                     dataSourceFactory,
-                                    extractorsFactory.forDolbyVision(),
+                                    extractorsFactory.forDolbyVision().let(::FrameRateNormalizingExtractorsFactory),
                                 )
                             }
                         val disableAudioOffload =
