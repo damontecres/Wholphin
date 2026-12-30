@@ -80,11 +80,12 @@ fun SeekPreviewImage(
     seekProgressMs: Long,
     trickPlayInfo: TrickplayInfoDto,
     modifier: Modifier = Modifier,
+    previewScale: Float = 1f,
 ) {
     val context = LocalContext.current
 
     if (previewImageUrl.isNotNullOrBlank()) {
-        val height = 160.dp
+        val height = (160f * previewScale.coerceIn(0.5f, 1.5f)).dp
         val width = height * (trickPlayInfo.width.toFloat() / trickPlayInfo.height)
         val scale = with(LocalDensity.current) { width.toPx() / trickPlayInfo.width }
 

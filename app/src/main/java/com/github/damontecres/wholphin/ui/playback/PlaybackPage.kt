@@ -401,6 +401,7 @@ fun PlaybackPageContent(
                         seekPositionMs = skipPosition,
                         trickplayInfo = state.currentMediaInfo.trickPlayInfo,
                         trickplayUrlFor = viewModel::getTrickplayUrl,
+                        previewScale = (prefs.trickplayPreviewSize.takeIf { it > 0 } ?: 100) / 100f,
                         modifier =
                             Modifier
                                 .align(Alignment.BottomCenter)
@@ -494,6 +495,7 @@ fun PlaybackPageContent(
                 chapters = state.currentMediaInfo.chapters,
                 trickplayInfo = state.currentMediaInfo.trickPlayInfo,
                 trickplayUrlFor = viewModel::getTrickplayUrl,
+                trickplayPreviewScale = (prefs.trickplayPreviewSize.takeIf { it > 0 } ?: 100) / 100f,
                 queue = remember(state.playlistIndex, state.playlist) { state.upcomingItems },
                 onClickPlaylist = viewModel::playItemInPlaylist,
                 currentSegment = state.currentSegment?.segment,

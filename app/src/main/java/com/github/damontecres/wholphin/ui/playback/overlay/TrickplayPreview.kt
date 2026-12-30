@@ -24,6 +24,7 @@ fun TrickplayPreview(
     trickplayInfo: TrickplayInfoDto?,
     trickplayUrlFor: (Int) -> String?,
     modifier: Modifier = Modifier,
+    previewScale: Float = 1f,
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -39,6 +40,7 @@ fun TrickplayPreview(
             if (imageUrl != null) {
                 SeekPreviewImage(
                     modifier = Modifier,
+                    previewScale = previewScale,
                     previewImageUrl = imageUrl,
                     seekProgressMs = seekProgressMs,
                     trickPlayInfo = trickplayInfo,

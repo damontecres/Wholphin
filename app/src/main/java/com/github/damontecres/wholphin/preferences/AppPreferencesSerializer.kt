@@ -56,6 +56,7 @@ class AppPreferencesSerializer
                                 resolutionSwitching = AppPreference.ResolutionSwitching.defaultValue
                                 cinemaMode = AppPreference.CinemaMode.defaultValue
                                 dpadSeekMode = AppPreference.DpadSeekModePref.defaultValue
+                                trickplayPreviewSize = AppPreference.TrickplayPreviewSize.defaultValue.toInt()
 
                                 overrides =
                                     PlaybackOverrides

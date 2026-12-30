@@ -27,6 +27,7 @@ fun DpadSeekOverlay(
     trickplayInfo: TrickplayInfoDto?,
     trickplayUrlFor: (Int) -> String?,
     modifier: Modifier = Modifier,
+    previewScale: Float = 1f,
 ) {
     val durationMs = player.duration.coerceAtLeast(0L)
     val seekProgressPercent =
@@ -52,6 +53,7 @@ fun DpadSeekOverlay(
         ) {
             TrickplayPreview(
                 seekProgressMs = seekPositionMs,
+                previewScale = previewScale,
                 trickplayInfo = trickplayInfo,
                 trickplayUrlFor = trickplayUrlFor,
                 modifier =
