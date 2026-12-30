@@ -13,9 +13,9 @@ class FrameRateNormalizingExtractorsFactoryTest {
             Triple(25.0, 25f, 28),
             Triple(30000.0 / 1001.0, 30000f / 1001f, 28),
             Triple(30.0, 30f, 28),
-            Triple(50.0, 50f, 60),
-            Triple(60000.0 / 1001.0, 60000f / 1001f, 60),
-            Triple(60.0, 60f, 60),
+            Triple(50.0, 50f, 36),
+            Triple(60000.0 / 1001.0, 60000f / 1001f, 48),
+            Triple(60.0, 60f, 48),
         )
 
         // Realistic 4-frame GOP decoding order (I, P, B, B)

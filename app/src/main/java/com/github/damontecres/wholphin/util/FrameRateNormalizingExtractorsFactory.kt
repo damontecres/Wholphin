@@ -128,8 +128,8 @@ class FrameRateNormalizingExtractorsFactory(
         private var pendingFormat: Format? = null
         var isReady: Boolean = false
             private set
-        private val sampleTimesUs = ArrayList<Long>(PROBE_SAMPLE_COUNT)
-        private val bufferedItems = ArrayList<BufferedItem>(PROBE_SAMPLE_COUNT * 3)
+        private val sampleTimesUs = ArrayList<Long>(MAX_PROBE_SAMPLES)
+        private val bufferedItems = ArrayList<BufferedItem>(MAX_PROBE_SAMPLES * 3)
         private var bufferedBytes = 0
 
         override fun format(format: Format) {
@@ -196,7 +196,12 @@ class FrameRateNormalizingExtractorsFactory(
             }
             bufferedItems.add(BufferedItem.Metadata(timeUs, flags, size, offset, cryptoData))
             sampleTimesUs.add(timeUs)
-            if (sampleTimesUs.size >= PROBE_SAMPLE_COUNT || bufferedBytes >= MAX_PROBE_BYTES) {
+            val hasMinSamples = sampleTimesUs.size >= MIN_PROBE_SAMPLES
+            val spanUs = if (sampleTimesUs.size >= 2) (sampleTimesUs.max() - sampleTimesUs.min()) else 0L
+            val probeComplete =
+                (hasMinSamples && (spanUs >= MIN_PROBE_DURATION_US || sampleTimesUs.size >= MAX_PROBE_SAMPLES)) ||
+                    bufferedBytes >= MAX_PROBE_BYTES
+            if (probeComplete) {
                 val inferred = inferFrameRateFromPts(sampleTimesUs)
                 val baseFormat = pendingFormat
                 val resolvedFormat =
@@ -252,7 +257,9 @@ class FrameRateNormalizingExtractorsFactory(
         }
 
         companion object {
-            private const val PROBE_SAMPLE_COUNT = 28
+            private const val MIN_PROBE_SAMPLES = 28
+        private const val MAX_PROBE_SAMPLES = 48
+        private const val MIN_PROBE_DURATION_US = 780_000L
             private const val MAX_PROBE_BYTES = 16 * 1024 * 1024
 
             fun inferFrameRateFromPts(ptsList: List<Long>): Float {
