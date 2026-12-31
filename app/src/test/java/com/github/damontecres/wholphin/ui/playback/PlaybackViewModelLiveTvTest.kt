@@ -6,7 +6,6 @@ import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
-import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.UserPreferences
@@ -26,6 +25,7 @@ import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.test.TestTracks
 import com.github.damontecres.wholphin.test.movie
+import com.github.damontecres.wholphin.test.user
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.successResponse
 import com.github.damontecres.wholphin.util.WholphinDispatchers
@@ -109,15 +109,7 @@ class PlaybackViewModelLiveTvTest {
 
     private val serverId = UUID.randomUUID()
     private val userId = UUID.randomUUID()
-    private val user =
-        JellyfinUser(
-            rowId = 1,
-            id = userId,
-            serverId = serverId,
-            name = "test-user",
-            accessToken = "token",
-            pin = "1234",
-        )
+    private val user = user(serverId, userId)
     private val userDto = ServerUserConfig(id = userId, name = "test-user")
     private val baseMediaSource =
         TestTracks
