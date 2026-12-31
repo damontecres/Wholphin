@@ -79,16 +79,23 @@ fun PlaybackController(
     currentSegment: MediaSegmentDto?,
     onChangeState: (OverlayViewState) -> Unit,
     modifier: Modifier = Modifier,
+    isLiveTv: Boolean = false,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     playMethod: PlayMethod? = null,
 ) {
+    val liveSubtitle =
+        if (isLiveTv) {
+            item?.data?.currentProgram?.name ?: item?.subtitleLong
+        } else {
+            item?.subtitleLong
+        }
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier,
     ) {
         Controller(
             title = item?.title,
-            subtitle = item?.subtitleLong,
+            subtitle = liveSubtitle,
             player = player,
             controllerViewState = controllerViewState,
             showPlay = showPlay,
@@ -103,6 +110,7 @@ fun PlaybackController(
             onSeekProgress = onSeekBarChange,
             seekBarInteractionSource = seekBarInteractionSource,
             currentSegment = currentSegment,
+            isLiveTv = isLiveTv,
             modifier = Modifier,
             playMethod = playMethod,
         )
@@ -164,6 +172,7 @@ fun Controller(
     currentSegment: MediaSegmentDto?,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    isLiveTv: Boolean = false,
     seekBarInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     playMethod: PlayMethod? = null,
 ) {
@@ -219,33 +228,35 @@ fun Controller(
                     )
                 }
 
-                val context = LocalContext.current
-                var endTimeStr by remember { mutableStateOf("...") }
-                LaunchedEffect(player, context) {
-                    while (isActive) {
-                        val duration = player.duration
-                        val position = player.currentPosition
+                if (!isLiveTv && player.duration > 0) {
+                    val context = LocalContext.current
+                    var endTimeStr by remember { mutableStateOf("...") }
+                    LaunchedEffect(player, context) {
+                        while (isActive) {
+                            val duration = player.duration
+                            val position = player.currentPosition
 
-                        endTimeStr =
-                            if (duration > 0 && position >= 0) {
-                                val remaining =
-                                    (duration - position)
-                                        .div(player.playbackParameters.speed)
-                                        .toLong()
-                                        .milliseconds
-                                formatTime(context, LocalTime.now().plusSeconds(remaining.inWholeSeconds))
-                            } else {
-                                "..."
-                            }
-                        delay(1.seconds)
+                            endTimeStr =
+                                if (duration > 0 && position >= 0) {
+                                    val remaining =
+                                        (duration - position)
+                                            .div(player.playbackParameters.speed)
+                                            .toLong()
+                                            .milliseconds
+                                    formatTime(context, LocalTime.now().plusSeconds(remaining.inWholeSeconds))
+                                } else {
+                                    "..."
+                                }
+                            delay(1.seconds)
+                        }
                     }
+                    Text(
+                        text = stringResource(R.string.ends_at, endTimeStr),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier,
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.ends_at, endTimeStr),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier,
-                )
             }
         }
         PlaybackControls(

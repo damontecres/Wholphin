@@ -173,24 +173,28 @@ fun TvGuideGrid(
                             viewModel.onFocusChannel(it)
                         },
                         onClickProgram = { index, program ->
-                            if (program.isFake) {
-                                val now = LocalDateTime.now()
-                                if (now.isAfter(program.start) && now.isBefore(program.end)) {
-                                    viewModel.navigationManager.navigateTo(
-                                        Destination.Playback(
-                                            itemId = program.channelId,
-                                            positionMs = 0L,
-                                        ),
-                                    )
-                                } else {
-                                    Toast
-                                        .makeText(
-                                            context,
-                                            "No guide data found!",
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                }
+                            val now = LocalDateTime.now()
+                            if (now.isAfter(program.start) && now.isBefore(program.end)) {
+                                viewModel.navigationManager.navigateTo(
+                                    Destination.Playback(
+                                        itemId = program.channelId,
+                                        positionMs = 0L,
+                                    ),
+                                )
+                            } else if (program.isFake) {
+                                Toast
+                                    .makeText(
+                                        context,
+                                        "No guide data found!",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                             } else {
+                                viewModel.fetchProgramForDialog(program.id)
+                                showItemDialog = index
+                            }
+                        },
+                        onLongClickProgram = { index, program ->
+                            if (!program.isFake) {
                                 viewModel.fetchProgramForDialog(program.id)
                                 showItemDialog = index
                             }
@@ -310,6 +314,7 @@ fun TvGuideGridContent(
     guideTimes: List<LocalDateTime>,
     onClickChannel: (Int, TvChannel) -> Unit,
     onClickProgram: (Int, TvProgram) -> Unit,
+    onLongClickProgram: (Int, TvProgram) -> Unit,
     onFocus: (RowColumn) -> Unit,
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
@@ -462,7 +467,9 @@ fun TvGuideGridContent(
                     onClick = {
                         onClickProgram.invoke(programIndex, program)
                     },
-                    onLongClick = {},
+                    onLongClick = {
+                        onLongClickProgram.invoke(programIndex, program)
+                    },
                     modifier =
                         Modifier
                             .ifElse(
