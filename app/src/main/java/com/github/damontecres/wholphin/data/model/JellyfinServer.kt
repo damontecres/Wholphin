@@ -10,6 +10,7 @@ import androidx.room.Ignore
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import com.github.damontecres.wholphin.data.EncryptedString
 import com.github.damontecres.wholphin.data.ZonedDateTimeSerializer
 import com.github.damontecres.wholphin.preferences.SubtitleModePreference
 import com.github.damontecres.wholphin.preferences.UserProfileSettings
@@ -62,7 +63,7 @@ data class JellyfinUser(
     val name: String?,
     @ColumnInfo(index = true)
     val serverId: UUID,
-    val accessToken: String?,
+    val accessToken: EncryptedString?,
     val pin: String? = null,
     @ColumnInfo(defaultValue = "false")
     val requireLogin: Boolean = false,
@@ -77,7 +78,7 @@ data class JellyfinUser(
 
     override fun toString(): String =
         "JellyfinUser(rowId=$rowId, id=$id, name=$name, serverId=$serverId, lastUsed=$lastUsed, " +
-            "accessToken?=${accessToken.isNotNullOrBlank()}, pin?=${pin.isNotNullOrBlank()}), " +
+            "accessToken?=${accessToken != null}, pin?=${pin.isNotNullOrBlank()}), " +
             "requireLogin=$requireLogin, lastUsed=$lastUsed, uiLanguage=$uiLanguage, " +
             "appPreferences=$appPreferences, config=$config"
 

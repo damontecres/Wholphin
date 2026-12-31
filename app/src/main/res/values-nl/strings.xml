@@ -139,6 +139,7 @@
     <string name="videos">Video\'s</string>
     <string name="watch_live">Live kijken</string>
     <plurals name="years_old">
+        <item quantity="one">%1$d jaar oud</item>
         <item quantity="other">%1$d jaar oud</item>
     </plurals>
     <string name="play_with_transcoding">Afspelen met transcodering</string>
@@ -599,10 +600,10 @@
     <string name="overwrite_local_settings">Lokale Instellingen overschrijven?</string>
     <string name="next_up_never">Nooit</string>
     <string name="trailers_title">Trailers</string>
-    <string name="confirm_enable_experimental_body">Experimentele instellingen kunnen instabiel zijn!\n\nDeze instellingen kunnen in elke nieuwe versie worden gewijzigd of verwijderd.</string>
+    <string name="confirm_enable_experimental_body">Experimentele instellingen kunnen instabiel zijn!. \n\nDeze instellingen kunnen in elke nieuwe versie worden gewijzigd of verwijderd.</string>
     <string name="confirm_enable_experimental_title">Experimentele instellingen inschakelen?</string>
     <string name="experimental_settings">Experimentele instellingen</string>
-    <string name="search_and_download_subtitles"><![CDATA[Zoek &amp; download ondertiteling]]></string>
+    <string name="search_and_download_subtitles"><![CDATA[Zoek en download ondertiteling]]></string>
     <string name="updated_toast">Wholphin is geüpdatet naar %s</string>
     <string name="last_played">Laatst afgespeeld</string>
     <string name="ass_subtitle_mode_exoplayer">Direct afspelen met de ingebouwde ExoPlayer</string>
@@ -662,4 +663,15 @@
     <string name="dts_x">DTS:X</string>
     <string name="override_user_profile_settings">Meer instellingen gebruikersprofiel</string>
     <string name="d_pad_seek_mode_title">"D-pad  zoekbalk"</string>
+    <string name="override_user_profile_settings_summary">Overschrijf je gebruikersprofielinstellingen vanaf de server</string>
+    <string name="max_resolution">Maximale resolutie voor transcoderen</string>
+    <string name="time_left">Nog %1$s</string>
+    <string name="unavailable">Niet beschikbaar</string>
+    <string name="versions_title">Versies</string>
+    <string name="unwatched">Niet gekeken</string>
+    <string name="books">Boeken</string>
+    <string name="artist_source">Bron artiest</string>
+    <string name="any_language">Elke taal</string>
+    <string name="episode_number_text">Aflevering nummer</string>
+    <string name="user">Gebruiker</string>
 </resources>

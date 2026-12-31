@@ -210,11 +210,12 @@ fun PlaybackOverlay(
                         isLiveTv = isLiveTv,
                         modifier =
                             Modifier
-                                .padding(bottom = 8.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
                                 .onGloballyPositioned {
                                     controllerHeight = with(density) { it.size.height.toDp() }
                                 },
                         seekBarInteractionSource = seekBarInteractionSource,
+                        playMethod = currentPlayback?.playMethod,
                     )
                 }
 

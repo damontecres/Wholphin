@@ -86,6 +86,6 @@ private fun MostRecentServer.createApi(context: Context): ApiClient? =
                 apiClientFactory = okHttpFactory
                 socketConnectionFactory = okHttpFactory
                 minimumServerVersion = Jellyfin.minimumVersion
-            }.createApi(baseUrl = serverUrl, accessToken = accessToken)
+            }.createApi(baseUrl = serverUrl, accessToken = accessToken.decrypted)
         api
     }

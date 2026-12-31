@@ -11,6 +11,7 @@ import com.github.damontecres.wholphin.data.CurrentUser
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.data.model.JellyfinUser
+import com.github.damontecres.wholphin.test.mockAccessToken
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
 import com.github.damontecres.wholphin.util.reset
@@ -77,7 +78,13 @@ class SuggestionsSchedulerServiceTest {
             createService()
             currentUser.value =
                 CurrentUser(
-                    user = JellyfinUser(id = UUID.randomUUID(), name = "User", serverId = UUID.randomUUID(), accessToken = "token"),
+                    user =
+                        JellyfinUser(
+                            id = UUID.randomUUID(),
+                            name = "User",
+                            serverId = UUID.randomUUID(),
+                            accessToken = mockAccessToken(),
+                        ),
                     server = JellyfinServer(id = UUID.randomUUID(), name = "Server", url = "http://localhost", version = null),
                 )
             advanceUntilIdle()
@@ -91,7 +98,13 @@ class SuggestionsSchedulerServiceTest {
             createService()
             currentUser.value =
                 CurrentUser(
-                    user = JellyfinUser(id = UUID.randomUUID(), name = "User", serverId = UUID.randomUUID(), accessToken = "token"),
+                    user =
+                        JellyfinUser(
+                            id = UUID.randomUUID(),
+                            name = "User",
+                            serverId = UUID.randomUUID(),
+                            accessToken = mockAccessToken(),
+                        ),
                     server = JellyfinServer(id = UUID.randomUUID(), name = "Server", url = "http://localhost", version = null),
                 )
             advanceUntilIdle()
@@ -116,7 +129,13 @@ class SuggestionsSchedulerServiceTest {
             createService()
             currentUser.value =
                 CurrentUser(
-                    user = JellyfinUser(id = UUID.randomUUID(), name = "User", serverId = UUID.randomUUID(), accessToken = "token"),
+                    user =
+                        JellyfinUser(
+                            id = UUID.randomUUID(),
+                            name = "User",
+                            serverId = UUID.randomUUID(),
+                            accessToken = mockAccessToken(),
+                        ),
                     server = JellyfinServer(id = UUID.randomUUID(), name = "Server", url = "http://localhost", version = null),
                 )
             advanceUntilIdle()
@@ -141,7 +160,13 @@ class SuggestionsSchedulerServiceTest {
             createService()
             currentUser.value =
                 CurrentUser(
-                    user = JellyfinUser(id = UUID.randomUUID(), name = "User", serverId = UUID.randomUUID(), accessToken = "token"),
+                    user =
+                        JellyfinUser(
+                            id = UUID.randomUUID(),
+                            name = "User",
+                            serverId = UUID.randomUUID(),
+                            accessToken = mockAccessToken(),
+                        ),
                     server = JellyfinServer(id = UUID.randomUUID(), name = "Server", url = "http://localhost", version = null),
                 )
             advanceUntilIdle()
@@ -162,7 +187,7 @@ class SuggestionsSchedulerServiceTest {
             createService()
             currentUser.value =
                 CurrentUser(
-                    user = JellyfinUser(id = userId, name = "User", serverId = UUID.randomUUID(), accessToken = "token"),
+                    user = JellyfinUser(id = userId, name = "User", serverId = UUID.randomUUID(), accessToken = mockAccessToken()),
                     server = JellyfinServer(id = UUID.randomUUID(), name = "Server", url = "http://localhost", version = null),
                 )
             advanceUntilIdle()

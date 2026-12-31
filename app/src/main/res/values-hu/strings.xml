@@ -644,4 +644,9 @@
     <string name="remove_next_up">Sorozat eltávolítása a „Következő epizód” listából</string>
     <string name="view_removed_next_up">A „Következő epizód” listából eltávolított sorozatok megtekintése</string>
     <string name="view_more">További információk</string>
+    <string name="top_rated">Legjobbra értékelt</string>
+    <string name="user">Felhasználó</string>
+    <string name="chosen_by">%1$s választása</string>
+    <string name="cinema_mode">Mozi mód</string>
+    <string name="ass_subtitle_playback">SSA/ASS felirat lejátszás</string>
 </resources>
